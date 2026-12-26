@@ -689,7 +689,7 @@
     <string name="translate_err_bad_audio">DeepSeek가 요청을 거부했습니다(400)</string>
     <string name="translate_err_bad_response">DeepSeek 응답이 비정상입니다</string>
     <string name="translate_err_no_speech">잘 못 들었습니다. 다시 말해 주세요</string>
-    <string name="translate_err_mic_busy">마이크를 사용할 수 없습니다(다른 앱이 사용 중일 수 있음)</string>
+    <string name="translate_err_mic_busy">다른 앱이 마이크를 사용 중입니다. 알림 창을 내려 초록색 마이크 아이콘의 앱을 확인하고 종료한 뒤 다시 시도하세요.</string>
     <string name="translate_err_unknown">번역 실패(%1$s)</string>
     <string name="translate_section_log">디버그 로그</string>
     <string name="translate_log_hint">문제가 생기면 모두 복사 또는 공유로 로그를 보내 주세요. 로그는 이 기기에만 저장되며(최근 약 500줄), API Key와 녹음은 포함되지 않습니다.</string>
@@ -699,5 +699,5 @@
     <string name="translate_log_clear">지우기</string>
     <string name="translate_log_copied">로그가 클립보드에 복사되었습니다</string>
     <string name="translate_log_empty">(로그 없음)</string>
-    <string name="translate_err_mic_silent">마이크에 소리가 전혀 들어오지 않았습니다. 다른 앱이 사용 중이거나 시스템 제한, 또는 블루투스 이어폰으로 녹음이 라우팅되었을 수 있습니다(자세한 내용은 디버그 로그에 있음).</string>
+    <string name="translate_err_mic_silent">마이크에 소리가 전혀 들어오지 않았습니다. 다른 앱 사용, 시스템 제한 또는 라우팅 문제일 수 있습니다. 알림 창의 초록색 마이크 아이콘 앱을 끄거나 블루투스 이어폰을 해제한 뒤 다시 시도하세요(자세한 내용은 디버그 로그).</string>
 </resources>

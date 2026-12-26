@@ -686,7 +686,7 @@
     <string name="translate_err_bad_audio">Request rejected by DeepSeek (400)</string>
     <string name="translate_err_bad_response">Unexpected response from DeepSeek</string>
     <string name="translate_err_no_speech">Did not catch that. Please say it again.</string>
-    <string name="translate_err_mic_busy">Microphone unavailable (another app may be using it)</string>
+    <string name="translate_err_mic_busy">The microphone is in use by another app. Pull down the notification shade, check which app shows the green microphone icon, close it and try again.</string>
     <string name="translate_err_unknown">Translation failed (%1$s)</string>
     <string name="translate_section_log">Debug log</string>
     <string name="translate_log_hint">If something goes wrong, tap Copy all or Share and send me the log. It is stored on this device only (last ~500 lines) and never contains your API key or recordings.</string>
@@ -696,5 +696,5 @@
     <string name="translate_log_clear">Clear</string>
     <string name="translate_log_copied">Log copied to clipboard</string>
     <string name="translate_log_empty">(no log yet)</string>
-    <string name="translate_err_mic_silent">The microphone captured only silence. It may be occupied by another app, limited by the system, or routed to Bluetooth earbuds. Check and retry (details are in the debug log).</string>
+    <string name="translate_err_mic_silent">The microphone received no sound: another app may be using it, the system may be restricting it, or audio routing is wrong. Check the green microphone icon in the notification shade and close that app, or disconnect Bluetooth earbuds and retry (details in debug log).</string>
 </resources>

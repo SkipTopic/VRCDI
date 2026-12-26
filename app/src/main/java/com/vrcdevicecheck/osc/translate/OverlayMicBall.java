@@ -378,7 +378,7 @@ public class OverlayMicBall {
                 case MotionEvent.ACTION_MOVE:
                     float dx = event.getRawX() - downRawX;
                     float dy = event.getRawY() - downRawY;
-                    int slop = dp(8);
+                    int slop = dp(16);
                     if (!moved && (dx * dx + dy * dy) > slop * slop) {
                         moved = true;
                         if (holdStarted) {

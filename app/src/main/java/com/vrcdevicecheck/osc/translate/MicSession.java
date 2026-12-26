@@ -131,67 +131,47 @@ public class MicSession {
             int minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             int bufBytes = Math.max(minBuf, FRAME_SAMPLES * 2 * 6);
-            boolean fallbackSource = false;
-            try {
-                rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
-                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes);
-                if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-                    TranslateLog.w("Mic", "VOICE_RECOGNITION state=" + rec.getState() + ", release and try MIC");
-                    rec.release();
-                    rec = null;
-                }
-            } catch (Throwable t) {
-                TranslateLog.w("Mic", "VOICE_RECOGNITION init failed: " + t);
-                rec = null;
+            TranslateLog.i("Mic", "buffer minBuf=" + minBuf + " bufBytes=" + bufBytes);
+
+            rec = createStartedRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    "VOICE_RECOGNITION", bufBytes);
+            if (rec == null) {
+                rec = createStartedRecord(MediaRecorder.AudioSource.MIC, "MIC(fallback)", bufBytes);
             }
             if (rec == null) {
-                fallbackSource = true;
-                rec = new AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE,
-                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes);
-            }
-            if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-                TranslateLog.e("Mic", "AudioRecord not initialized, state=" + rec.getState(), null);
+                TranslateLog.e("Mic", "no usable AudioRecord (VOICE_RECOGNITION and MIC both failed)", null);
                 deliverError(ERR_MIC_INIT);
                 return;
             }
-            TranslateLog.i("Mic", "AudioRecord ready src=" + (fallbackSource ? "MIC(fallback)" : "VOICE_RECOGNITION")
-                    + " sr=" + SAMPLE_RATE + " minBuf=" + minBuf + " bufBytes=" + bufBytes);
-            record = rec;
 
-            // 关键：优先绑定手机内置麦克风，避免被蓝牙耳机（SCO/LE）抢走录音路由拿到全 0 数据
-            try {
-                AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
-                if (am != null) {
-                    AudioDeviceInfo builtin = null;
-                    AudioDeviceInfo[] ins = am.getDevices(AudioManager.GET_DEVICES_INPUTS);
-                    if (ins != null) {
-                        for (AudioDeviceInfo d : ins) {
-                            if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC) {
-                                builtin = d;
-                                break;
-                            }
-                        }
-                    }
-                    if (builtin != null) {
-                        boolean ok = rec.setPreferredDevice(builtin);
-                        TranslateLog.i("Mic", "setPreferredDevice builtinMic id=" + builtin.getId()
-                                + " name=" + builtin.getProductName() + " ok=" + ok);
-                    } else {
-                        TranslateLog.w("Mic", "no TYPE_BUILTIN_MIC input device found");
+            // 关键：如果一开录就被系统静音（通常是另一个 App 占着麦克风），立刻改用隐私敏感音源
+            // VOICE_COMMUNICATION 重试——按 Android 10+ 输入共享规则，它能抢到优先级。
+            if (isOurRecordingSilenced(rec)) {
+                TranslateLog.w("Mic", "initial recording is SILENCED by system (another app holds mic?)"
+                        + " — retry with privacy-sensitive source VOICE_COMMUNICATION");
+                stopAndRelease(rec);
+                rec = null;
+                AudioRecord pri = createStartedRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        "VOICE_COMMUNICATION(priority)", bufBytes);
+                if (pri != null) {
+                    TranslateLog.i("Mic", "priority retry result: silenced=" + isOurRecordingSilenced(pri)
+                            + " routed=" + deviceInfo(pri.getRoutedDevice()));
+                    rec = pri;
+                } else {
+                    TranslateLog.w("Mic", "VOICE_COMMUNICATION failed, revert to normal source");
+                    rec = createStartedRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                            "VOICE_RECOGNITION(retry)", bufBytes);
+                    if (rec == null) {
+                        rec = createStartedRecord(MediaRecorder.AudioSource.MIC, "MIC(retry)", bufBytes);
                     }
                 }
-            } catch (Throwable t) {
-                TranslateLog.w("Mic", "setPreferredDevice failed: " + t);
+                if (rec == null) {
+                    TranslateLog.e("Mic", "retry recording failed", null);
+                    deliverError(ERR_MIC_INIT);
+                    return;
+                }
             }
-
-            rec.startRecording();
-            if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
-                TranslateLog.e("Mic", "startRecording failed, state=" + rec.getRecordingState(), null);
-                deliverError(ERR_MIC_INIT);
-                return;
-            }
-            TranslateLog.i("Mic", "recording started; routedDevice=" + deviceInfo(rec.getRoutedDevice()));
-            logOurRecordingConfig(rec);
+            record = rec;
 
             if (mode == MODE_FORWARD_HOLD) {
                 runHoldLoop(rec);
@@ -221,6 +201,82 @@ public class MicSession {
             running = false;
             TranslateLog.i("Mic", "captureLoop finished mode=" + modeName(mode)
                     + " cancel=" + cancelRequested + " finish=" + finishRequested);
+        }
+    }
+
+    // ---------------- AudioRecord 创建 / 内置麦绑定 ----------------
+
+    private AudioRecord createStartedRecord(int source, String sourceName, int bufBytes) {
+        AudioRecord r = null;
+        try {
+            r = new AudioRecord(source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, bufBytes);
+            if (r.getState() != AudioRecord.STATE_INITIALIZED) {
+                TranslateLog.w("Mic", "AudioRecord init failed src=" + sourceName + " state=" + r.getState());
+                stopAndRelease(r);
+                return null;
+            }
+        } catch (Throwable t) {
+            TranslateLog.w("Mic", "AudioRecord create failed src=" + sourceName + ": " + t);
+            stopAndRelease(r);
+            return null;
+        }
+        bindBuiltinMic(r, sourceName);
+        try {
+            r.startRecording();
+        } catch (Throwable t) {
+            TranslateLog.w("Mic", "startRecording threw src=" + sourceName + ": " + t);
+            stopAndRelease(r);
+            return null;
+        }
+        if (r.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+            TranslateLog.w("Mic", "startRecording failed src=" + sourceName + " state=" + r.getRecordingState());
+            stopAndRelease(r);
+            return null;
+        }
+        TranslateLog.i("Mic", "recording started src=" + sourceName
+                + " routedDevice=" + deviceInfo(r.getRoutedDevice())
+                + " silenced=" + isOurRecordingSilenced(r));
+        logOurRecordingConfig(r);
+        return r;
+    }
+
+    /** 优先绑定手机内置麦克风，避免被蓝牙耳机（SCO/LE）抢走录音路由拿到全 0 数据 */
+    private void bindBuiltinMic(AudioRecord r, String sourceName) {
+        try {
+            AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            AudioDeviceInfo builtin = null;
+            AudioDeviceInfo[] ins = am.getDevices(AudioManager.GET_DEVICES_INPUTS);
+            if (ins != null) {
+                for (AudioDeviceInfo d : ins) {
+                    if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC) {
+                        builtin = d;
+                        break;
+                    }
+                }
+            }
+            if (builtin != null) {
+                boolean ok = r.setPreferredDevice(builtin);
+                TranslateLog.i("Mic", "setPreferredDevice[" + sourceName + "] builtinMic id=" + builtin.getId()
+                        + " name=" + builtin.getProductName() + " ok=" + ok);
+            } else {
+                TranslateLog.w("Mic", "setPreferredDevice[" + sourceName + "]: no TYPE_BUILTIN_MIC found");
+            }
+        } catch (Throwable t) {
+            TranslateLog.w("Mic", "setPreferredDevice[" + sourceName + "] failed: " + t);
+        }
+    }
+
+    private static void stopAndRelease(AudioRecord r) {
+        if (r == null) return;
+        try {
+            if (r.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) r.stop();
+        } catch (Throwable ignored) {
+        }
+        try {
+            r.release();
+        } catch (Throwable ignored) {
         }
     }
 

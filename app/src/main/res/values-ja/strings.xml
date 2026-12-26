@@ -676,7 +676,7 @@
     <string name="translate_err_bad_audio">リクエストが DeepSeek に拒否されました（400）</string>
     <string name="translate_err_bad_response">DeepSeek から異常な応答が返りました</string>
     <string name="translate_err_no_speech">聞き取れませんでした。もう一度話してください</string>
-    <string name="translate_err_mic_busy">マイクが使用できません（他のアプリが使用中の可能性）</string>
+    <string name="translate_err_mic_busy">マイクが他のアプリに使用されています。通知シェードを開き、緑のマイクアイコンのアプリを終了してから再試行してください。</string>
     <string name="translate_err_unknown">翻訳に失敗しました（%1$s）</string>
     <string name="translate_section_log">デバッグログ</string>
     <string name="translate_log_hint">問題が起きたら「すべてコピー」か「共有」でログを送ってください。ログはこの端末にのみ保存され（直近約 500 行）、API Key や録音は含まれません。</string>
@@ -686,5 +686,5 @@
     <string name="translate_log_clear">クリア</string>
     <string name="translate_log_copied">ログをクリップボードにコピーしました</string>
     <string name="translate_log_empty">（ログはまだありません）</string>
-    <string name="translate_err_mic_silent">マイクが音をまったく拾えませんでした。他のアプリが使用中、システムによる制限、または Bluetooth イヤホンへ録音がルーティングされている可能性があります（詳細はデバッグログにあります）。</string>
+    <string name="translate_err_mic_silent">マイクが音をまったく拾えませんでした。他のアプリが使用中、システムの制限、ルーティング異常の可能性があります。通知シェードの緑のマイクアイコンのアプリを閉じるか、Bluetooth イヤホンを切断して再試行してください（詳細はデバッグログ）。</string>
 </resources>

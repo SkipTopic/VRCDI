@@ -688,7 +688,7 @@
     <string name="translate_err_bad_audio">请求被 DeepSeek 拒绝（400）</string>
     <string name="translate_err_bad_response">DeepSeek 返回异常响应</string>
     <string name="translate_err_no_speech">没听清，请再说一次</string>
-    <string name="translate_err_mic_busy">麦克风不可用（可能被其他应用占用）</string>
+    <string name="translate_err_mic_busy">麦克风被其他应用占用：下拉通知栏，看绿色麦克风图标是哪个应用在录音，关掉它后再试</string>
     <string name="translate_err_unknown">翻译失败（%1$s）</string>
     <string name="translate_section_log">调试日志</string>
     <string name="translate_log_hint">出问题时点「复制全部」或「分享」，把日志发给我。日志只存在本机（约最近 500 行），不含 API Key，不保存录音。</string>
@@ -698,5 +698,5 @@
     <string name="translate_log_clear">清空</string>
     <string name="translate_log_copied">日志已复制到剪贴板</string>
     <string name="translate_log_empty">（暂无日志）</string>
-    <string name="translate_err_mic_silent">麦克风没有收到任何声音：可能被其他应用占用、被系统限制，或录音被路由到了蓝牙耳机。请检查后重试（详细原因已写入调试日志）。</string>
+    <string name="translate_err_mic_silent">麦克风没有收到任何声音：可能被其他应用占用、被系统限制或路由异常。请下拉通知栏查看绿色麦克风图标对应的应用并关闭，或断开蓝牙耳机后重试（详情见调试日志）</string>
 </resources>
