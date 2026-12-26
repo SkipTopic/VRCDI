@@ -16,6 +16,11 @@
     <!-- 应用内更新：下载完成后交给系统安装器 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- 语音翻译：录音 + 悬浮球；Android 14+ 麦克风前台服务还要声明专属权限 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
     <!-- 心率手环：标准 BLE 心率服务（0x180D） -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -123,6 +128,11 @@
             android:label="@string/theme_title" />
 
         <activity
+            android:name=".CardOrderActivity"
+            android:exported="false"
+            android:label="@string/card_order_title" />
+
+        <activity
             android:name=".UpdateSettingsActivity"
             android:exported="false"
             android:label="@string/settings_update" />
@@ -131,6 +141,12 @@
             android:name=".KeepAliveSettingsActivity"
             android:exported="false"
             android:label="@string/settings_keep_alive" />
+
+        <!-- 语音翻译（DeepSeek）：设置页 + 悬浮球/麦克风前台服务 -->
+        <activity
+            android:name=".TranslateSettingsActivity"
+            android:exported="false"
+            android:label="@string/translate_title" />
 
         <!-- 应用内更新：把下载好的 APK 以 content:// 交给系统安装器 -->
         <provider
@@ -154,6 +170,11 @@
             android:name=".service.ReporterService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".translate.TranslateService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Shizuku 官方要求的 Provider，用于接收 binder -->
         <provider

@@ -5,8 +5,10 @@ import android.content.SharedPreferences;
 
 import com.vrcdevicecheck.osc.BuildConfig;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -482,5 +484,55 @@ public class AppSettings {
 
     public void setOnboarded() {
         sp.edit().putBoolean(KEY_ONBOARDED, true).apply();
+    }
+
+    // ---------------- 主界面卡片排序 ----------------
+
+    private static final String KEY_CARD_ORDER = "main_card_order";
+
+    /** 主界面卡片 key，按默认显示顺序：连接设置、其他 OSC 软件接入、权限通道、上报字段、上报控制、语音翻译、Chatbox 预览、发送日志 */
+    public static final String[] DEFAULT_CARD_ORDER = {
+            "connection", "relay", "privilege", "fields", "control", "translate", "preview", "log"
+    };
+
+    /** 读取卡片顺序；自动补齐缺失的卡片、去重（非法 key 忽略），保证返回固定 8 项 */
+    public List<String> getCardOrder() {
+        List<String> result = new ArrayList<>();
+        String raw = sp.getString(KEY_CARD_ORDER, "");
+        if (raw != null) {
+            for (String token : raw.split(",")) {
+                String key = token.trim();
+                if (!key.isEmpty() && isValidCardKey(key) && !result.contains(key)) result.add(key);
+            }
+        }
+        for (String key : DEFAULT_CARD_ORDER) {
+            if (!result.contains(key)) result.add(key);
+        }
+        return result;
+    }
+
+    public void setCardOrder(List<String> order) {
+        List<String> cleaned = new ArrayList<>();
+        if (order != null) {
+            for (String key : order) {
+                if (key != null && isValidCardKey(key) && !cleaned.contains(key)) cleaned.add(key);
+            }
+        }
+        for (String key : DEFAULT_CARD_ORDER) {
+            if (!cleaned.contains(key)) cleaned.add(key);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String key : cleaned) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(key);
+        }
+        sp.edit().putString(KEY_CARD_ORDER, sb.toString()).apply();
+    }
+
+    private static boolean isValidCardKey(String key) {
+        for (String item : DEFAULT_CARD_ORDER) {
+            if (item.equals(key)) return true;
+        }
+        return false;
     }
 }

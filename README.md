@@ -128,6 +128,20 @@ VRCDI is a small pure-Java Android app: it reads CPU / GPU / RAM / battery and m
 - Reporting runs in a foreground service; the notification lets you stop it in place. The log keeps the last 50 entries in memory only.
 - "Foreground app" detection (requires the system "Usage access" permission).
 
+**Voice translate (multi-provider)**
+
+- Home card **Voice translate**: shows on/off state, the current ASR / translation providers and Chatbox display format (translation only / original + translation / original + multiple languages); includes a one-tap enable switch, a quick **Open floating mic** button and a link to the full settings.
+- Settings → **Voice translate**: choose the ASR (speech-to-text) and MT (translation) providers **independently from two drop-down lists** and enter their API keys (one key per vendor, stored on this device only). Custom OpenAI-compatible providers can be configured with a base URL and model name. Everything runs through cloud APIs; **no on-device model is deployed**.
+  - ASR: DeepSeek, SiliconFlow (SenseVoiceSmall, free model), Groq (Whisper, free tier), Microsoft Azure Speech F0 (5 audio hours/month free, key as `region:key`), OpenAI, custom.
+  - Translation: DeepSeek, **Microsoft Translate free endpoint (no key)**, **MyMemory (no key, 5,000 chars/day; 50,000 with an email)**, Qwen (Alibaba Cloud Bailian), Zhipu GLM, SiliconFlow, Kimi (Moonshot), Volcengine Ark (Doubao), Groq, OpenAI, Google Gemini, DeepL (existing Free accounts: 500K chars/month; new accounts: Developer one-time 1M chars), **Microsoft Azure Translator F0 (2M chars/month free, key as `region:key`)**, **Baidu Translate** (Standard 50K chars/month free, 1M/month after personal verification, key as `AppID:secret`), custom.
+- **Multi-language Chatbox output**: choose translation only / original + translation / original + multiple languages. The default is original + translation (Chinese source + English). In multi-language mode you can tick English, Japanese, Korean and Russian; output is the original on line 1 followed by each selected language in the fixed order EN → JA → KO → RU, still capped at 144 characters / 9 lines (lines are truncated evenly with ellipsis when needed).
+- **Fallback (off by default)**: if the primary provider fails, retry with DeepSeek automatically. Two switches in settings: "Use DeepSeek fallback when translation fails" and "Use DeepSeek fallback when speech recognition fails"; both share the DeepSeek key.
+- Forward: tap the ball and speak (or hold to talk); speech is segmented on pause → chosen ASR transcribes → chosen MT provider translates → sent to VRChat Chatbox in the configured format, truncated to the 144-character limit.
+- Reverse (experimental): tick "Listen to game speaker" in the ball panel. Play game audio through speakers so the phone microphone can pick it up; it is translated into the configured target language and shown in the floating panel (optionally also sent to Chatbox). The phone cannot capture game audio through headphones.
+- While translating, device status / lyrics chatbox posts are paused by default so they do not overwrite translations (toggle in settings). Default daily limit: 300 calls across all providers (adjustable).
+- You must provide your own API keys for the selected providers. Voice is uploaded to the selected provider and billed to your account. The last 20 translations stay in memory only and are not written to disk.
+- Settings → **Card order**: drag the ≡ handle on the right of each card up or down to reorder the 8 main-screen cards; Save applies immediately, Reset restores the default order.
+
 ---
 
 ## Install and use

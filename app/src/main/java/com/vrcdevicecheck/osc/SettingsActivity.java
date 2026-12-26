@@ -48,10 +48,12 @@ public class SettingsActivity extends BaseActivity {
                 getString(R.string.settings_app_table),
                 getString(R.string.settings_cpu_map),
                 getString(R.string.settings_theme),
+                getString(R.string.settings_card_order),
                 getString(R.string.settings_language),
                 getString(R.string.settings_tutorial),
                 getString(R.string.settings_update),
                 getString(R.string.settings_about),
+                getString(R.string.settings_translate),
                 getString(R.string.settings_exit)
         };
     }
@@ -107,17 +109,23 @@ public class SettingsActivity extends BaseActivity {
                         startActivity(new Intent(SettingsActivity.this, ThemeSettingsActivity.class));
                         break;
                     case 8:
-                        showLanguageDialog();
+                        startActivity(new Intent(SettingsActivity.this, CardOrderActivity.class));
                         break;
                     case 9:
+                        showLanguageDialog();
+                        break;
+                    case 10:
                         // 只开教学页，不动「已引导」标记
                         startActivity(WelcomeActivity.intentForGuide(SettingsActivity.this));
                         break;
-                    case 10:
+                    case 11:
                         startActivity(new Intent(SettingsActivity.this, UpdateSettingsActivity.class));
                         break;
-                    case 11:
+                    case 12:
                         showAboutDialog();
+                        break;
+                    case 13:
+                        startActivity(new Intent(SettingsActivity.this, TranslateSettingsActivity.class));
                         break;
                     default:
                         confirmExit();
@@ -267,6 +275,12 @@ public class SettingsActivity extends BaseActivity {
         }
         try {
             stopService(new Intent(this, ReporterService.class));
+        } catch (Throwable ignored) {
+            // 忽略
+        }
+        try {
+            com.vrcdevicecheck.osc.translate.TranslateService.stop(this);
+            stopService(new Intent(this, com.vrcdevicecheck.osc.translate.TranslateService.class));
         } catch (Throwable ignored) {
             // 忽略
         }
