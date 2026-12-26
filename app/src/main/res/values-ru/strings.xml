@@ -686,4 +686,5 @@
     <string name="translate_log_clear">Очистить</string>
     <string name="translate_log_copied">Журнал скопирован в буфер обмена</string>
     <string name="translate_log_empty">(журнала пока нет)</string>
+    <string name="translate_err_mic_silent">Микрофон не получил звука: возможно, его использует другое приложение, ограничение системы или запись идёт на Bluetooth-наушники. Проверьте и повторите (подробности в журнале отладки).</string>
 </resources>

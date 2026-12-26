@@ -699,4 +699,5 @@
     <string name="translate_log_clear">지우기</string>
     <string name="translate_log_copied">로그가 클립보드에 복사되었습니다</string>
     <string name="translate_log_empty">(로그 없음)</string>
+    <string name="translate_err_mic_silent">마이크에 소리가 전혀 들어오지 않았습니다. 다른 앱이 사용 중이거나 시스템 제한, 또는 블루투스 이어폰으로 녹음이 라우팅되었을 수 있습니다(자세한 내용은 디버그 로그에 있음).</string>
 </resources>

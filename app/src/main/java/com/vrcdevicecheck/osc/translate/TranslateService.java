@@ -894,7 +894,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                     if (cfgs != null) {
                         for (int i = 0; i < cfgs.size(); i++) {
                             sb.append(" {").append(i).append(":").append(cfgs.get(i))
-                                    .append(silencedFlag(cfgs.get(i))).append("}");
+                                    .append(MicSession.extraConfig(cfgs.get(i))).append("}");
                         }
                     }
                 } catch (Throwable t) {
@@ -914,16 +914,6 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
             TranslateLog.i("Svc", sb.toString());
         } catch (Throwable t) {
             TranslateLog.e("Svc", "logEnv failed", t);
-        }
-    }
-
-    private static String silencedFlag(AudioRecordingConfiguration cfg) {
-        try {
-            java.lang.reflect.Method m = cfg.getClass().getMethod("isClientSilenced");
-            Object v = m.invoke(cfg);
-            return " silenced=" + v;
-        } catch (Throwable t) {
-            return "";
         }
     }
 

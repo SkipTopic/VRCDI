@@ -3,12 +3,16 @@ package com.vrcdevicecheck.osc.translate;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.AudioRecordingConfiguration;
 import android.media.MediaRecorder;
 import android.os.SystemClock;
 
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.Locale;
 
@@ -34,6 +38,8 @@ public class MicSession {
     public static final int ERR_PERMISSION = 0;
     public static final int ERR_MIC_INIT = 1;
     public static final int ERR_NO_SPEECH = 2;
+    /** 录到了数据但全是静音（路由到蓝牙耳机 / 被系统或其他应用静音） */
+    public static final int ERR_SILENT = 3;
 
     public interface Listener {
         void onSegment(byte[] wav, int mode);
@@ -151,13 +157,41 @@ public class MicSession {
             TranslateLog.i("Mic", "AudioRecord ready src=" + (fallbackSource ? "MIC(fallback)" : "VOICE_RECOGNITION")
                     + " sr=" + SAMPLE_RATE + " minBuf=" + minBuf + " bufBytes=" + bufBytes);
             record = rec;
+
+            // 关键：优先绑定手机内置麦克风，避免被蓝牙耳机（SCO/LE）抢走录音路由拿到全 0 数据
+            try {
+                AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    AudioDeviceInfo builtin = null;
+                    AudioDeviceInfo[] ins = am.getDevices(AudioManager.GET_DEVICES_INPUTS);
+                    if (ins != null) {
+                        for (AudioDeviceInfo d : ins) {
+                            if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC) {
+                                builtin = d;
+                                break;
+                            }
+                        }
+                    }
+                    if (builtin != null) {
+                        boolean ok = rec.setPreferredDevice(builtin);
+                        TranslateLog.i("Mic", "setPreferredDevice builtinMic id=" + builtin.getId()
+                                + " name=" + builtin.getProductName() + " ok=" + ok);
+                    } else {
+                        TranslateLog.w("Mic", "no TYPE_BUILTIN_MIC input device found");
+                    }
+                }
+            } catch (Throwable t) {
+                TranslateLog.w("Mic", "setPreferredDevice failed: " + t);
+            }
+
             rec.startRecording();
             if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                 TranslateLog.e("Mic", "startRecording failed, state=" + rec.getRecordingState(), null);
                 deliverError(ERR_MIC_INIT);
                 return;
             }
-            TranslateLog.i("Mic", "recording started");
+            TranslateLog.i("Mic", "recording started; routedDevice=" + deviceInfo(rec.getRoutedDevice()));
+            logOurRecordingConfig(rec);
 
             if (mode == MODE_FORWARD_HOLD) {
                 runHoldLoop(rec);
@@ -213,10 +247,16 @@ public class MicSession {
                 long durMs = raw.length / 2L * 1000L / SAMPLE_RATE;
                 int peak = WavEncoder.peakAbs(raw);
                 TranslateLog.i("Mic", "hold loop finish reason=" + (timeUp ? "timeUp" : "release")
-                        + " durMs=" + durMs + " bytes=" + raw.length + " peak=" + peak);
+                        + " durMs=" + durMs + " bytes=" + raw.length + " peak=" + peak
+                        + " routed=" + deviceInfo(rec.getRoutedDevice())
+                        + " silenced=" + isOurRecordingSilenced(rec));
                 if (raw.length < 400) { // 不足 200ms
                     TranslateLog.w("Mic", "hold too short (<200ms), report no speech");
                     deliverError(ERR_NO_SPEECH);
+                } else if (peak < 5) {
+                    TranslateLog.w("Mic", "hold audio is entirely silent (peak=" + peak
+                            + ") — mic blocked/routed to inactive Bluetooth device?");
+                    deliverError(ERR_SILENT);
                 } else {
                     byte[] wav = WavEncoder.encodeMono16(raw);
                     if (wav == null) {
@@ -304,7 +344,7 @@ public class MicSession {
                         }
                     }
                     TranslateLog.w("Mic", "tap-finish no usable audio (durMs=" + durMs + " peak=" + peak + ")");
-                    deliverError(ERR_NO_SPEECH);
+                    deliverError(peak < 5 ? ERR_SILENT : ERR_NO_SPEECH);
                     return;
                 }
                 // 反向模式收到 finish 请求：把当前段收尾（正常不会走到）
@@ -340,10 +380,19 @@ public class MicSession {
                         + " above=" + aboveCount
                         + " bufferedMs=" + bufferedMs);
                 lastStatsAt = now;
-                if (!silentWarned && framesRead > 25 && maxRmsSeen < 0.0008 && maxPeakSeen < 30) {
+                if (!silentWarned && framesRead > 25 && maxPeakSeen == 0) {
                     silentWarned = true;
-                    TranslateLog.w("Mic", "input silent for >1s (maxRms=" + fmt(maxRmsSeen)
-                            + " maxPeak=" + maxPeakSeen + ") — mic may be blocked by system or occupied by another app");
+                    TranslateLog.w("Mic", "input entirely SILENT (peak=0, rms=0) for >1s — mic blocked"
+                            + " / occupied by another app / routed to inactive Bluetooth device"
+                            + " | routed=" + deviceInfo(rec.getRoutedDevice()));
+                    deliverError(ERR_SILENT);
+                    return;
+                }
+                if (framesRead > 25 && isOurRecordingSilenced(rec)) {
+                    TranslateLog.w("Mic", "our AudioRecord is SILENCED by system for >1s"
+                            + " (another app holds the mic?) routed=" + deviceInfo(rec.getRoutedDevice()));
+                    deliverError(ERR_MIC_INIT);
+                    return;
                 }
             }
 
@@ -362,7 +411,7 @@ public class MicSession {
                             return;
                         }
                     }
-                    deliverError(ERR_NO_SPEECH);
+                    deliverError(peak < 5 ? ERR_SILENT : ERR_NO_SPEECH);
                     return;
                 }
             }
@@ -414,7 +463,7 @@ public class MicSession {
                                         + " peak=" + peak + " floor=" + fmt(noiseFloor) + ")");
                             }
                         }
-                        deliverError(ERR_NO_SPEECH);
+                        deliverError(peakAll(pcmAll) < 5 ? ERR_SILENT : ERR_NO_SPEECH);
                         return;
                     }
                 }
@@ -485,7 +534,72 @@ public class MicSession {
     private static String codeName(int code) {
         if (code == ERR_PERMISSION) return "PERMISSION";
         if (code == ERR_MIC_INIT) return "MIC_INIT";
+        if (code == ERR_SILENT) return "SILENT";
         return "NO_SPEECH";
+    }
+
+    // ---------------- 音频路由 / 静音检测辅助 ----------------
+
+    private static String deviceInfo(AudioDeviceInfo d) {
+        if (d == null) return "null";
+        try {
+            return "type=" + d.getType() + " name=" + d.getProductName() + " id=" + d.getId();
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    private void logOurRecordingConfig(AudioRecord rec) {
+        try {
+            AudioRecordingConfiguration cfg = rec.getActiveRecordingConfiguration();
+            if (cfg == null) {
+                TranslateLog.i("Mic", "ourRecordingConfig=null");
+                return;
+            }
+            TranslateLog.i("Mic", "ourRecordingConfig=" + cfg + extraConfig(cfg));
+        } catch (Throwable t) {
+            TranslateLog.w("Mic", "getActiveRecordingConfiguration failed: " + t);
+        }
+    }
+
+    private static boolean isOurRecordingSilenced(AudioRecord rec) {
+        try {
+            AudioRecordingConfiguration cfg = rec.getActiveRecordingConfiguration();
+            if (cfg == null) return false;
+            Method m = cfg.getClass().getMethod("isClientSilenced");
+            Object v = m.invoke(cfg);
+            return Boolean.TRUE.equals(v);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static String extraConfig(AudioRecordingConfiguration cfg) {
+        if (cfg == null) return "";
+        StringBuilder sb = new StringBuilder();
+        try {
+            sb.append(" source=").append(cfg.getClientAudioSource())
+                    .append(" session=").append(cfg.getClientAudioSessionId());
+        } catch (Throwable ignored) {
+        }
+        try {
+            Method m = cfg.getClass().getMethod("getClientPackageName");
+            Object v = m.invoke(cfg);
+            if (v != null) sb.append(" pkg=").append(v);
+        } catch (Throwable ignored) {
+        }
+        try {
+            Method m = cfg.getClass().getMethod("isClientSilenced");
+            Object v = m.invoke(cfg);
+            sb.append(" silenced=").append(v);
+        } catch (Throwable ignored) {
+        }
+        return sb.toString();
+    }
+
+    private static int peakAll(ByteArrayOutputStream out) {
+        if (out == null) return 0;
+        return WavEncoder.peakAbs(out.toByteArray());
     }
 
     private static String fmt(double value) {

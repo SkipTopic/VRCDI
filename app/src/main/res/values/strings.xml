@@ -698,4 +698,5 @@
     <string name="translate_log_clear">清空</string>
     <string name="translate_log_copied">日志已复制到剪贴板</string>
     <string name="translate_log_empty">（暂无日志）</string>
+    <string name="translate_err_mic_silent">麦克风没有收到任何声音：可能被其他应用占用、被系统限制，或录音被路由到了蓝牙耳机。请检查后重试（详细原因已写入调试日志）。</string>
 </resources>

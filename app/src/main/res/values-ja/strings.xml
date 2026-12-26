@@ -686,4 +686,5 @@
     <string name="translate_log_clear">クリア</string>
     <string name="translate_log_copied">ログをクリップボードにコピーしました</string>
     <string name="translate_log_empty">（ログはまだありません）</string>
+    <string name="translate_err_mic_silent">マイクが音をまったく拾えませんでした。他のアプリが使用中、システムによる制限、または Bluetooth イヤホンへ録音がルーティングされている可能性があります（詳細はデバッグログにあります）。</string>
 </resources>

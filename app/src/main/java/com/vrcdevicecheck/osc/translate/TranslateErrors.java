@@ -45,6 +45,9 @@ public final class TranslateErrors {
         if (code == MicSession.ERR_NO_SPEECH) {
             return context.getString(R.string.translate_err_no_speech);
         }
+        if (code == MicSession.ERR_SILENT) {
+            return context.getString(R.string.translate_err_mic_silent);
+        }
         return context.getString(R.string.translate_err_mic_busy);
     }
 }
