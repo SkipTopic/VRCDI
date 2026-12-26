@@ -708,7 +708,7 @@
     <string name="translate_base_hint">e.g. https://api.example.com/v1</string>
     <string name="translate_test_asr_ok">Connected (took %1$d ms)</string>
     <string name="translate_test_asr_ok_text">Connected (took %1$d ms, heard: %2$s)</string>
-    <string name="translate_err_provider_incomplete">Provider is incomplete: enter an API key; custom providers also need a base URL and model name</string>
+    <string name="translate_err_provider_incomplete">Provider is incomplete: check the API key (some providers use region:key or AppID:secret), model name and base URL</string>
     <string name="card_translate">Voice translate</string>
     <string name="translate_card_state_on">Translation is ON (floating mic running)</string>
     <string name="translate_card_state_off">Translation is OFF</string>
@@ -720,4 +720,20 @@
     <string name="translate_card_need_setup">Set up API keys and grant microphone and overlay permissions in translate settings first</string>
     <string name="translate_card_mic_already">Floating mic is already running</string>
     <string name="translate_card_stopped">Voice translate turned off</string>
+    <string name="translate_format_multilingual">Original + multiple languages (original on line 1, then each selected language)</string>
+    <string name="translate_multi_langs_label">Languages to show in multi-language mode (fixed order: English → Japanese → Korean → Russian; line 1 is always the original)</string>
+    <string name="translate_multi_need_one">Keep at least one language</string>
+    <string name="translate_section_fallback">Fallback (off by default)</string>
+    <string name="translate_fallback_note">If the primary provider (for example a free endpoint) has a network, rate-limit or service error, retry automatically with DeepSeek. Fallback always uses DeepSeek and needs a DeepSeek key. Off by default.</string>
+    <string name="translate_fallback_key_hint">DeepSeek fallback key (shared with the DeepSeek provider, stored on this device only)</string>
+    <string name="translate_fallback_mt">Use DeepSeek fallback when translation fails</string>
+    <string name="translate_fallback_asr">Use DeepSeek fallback when speech recognition fails</string>
+    <string name="translate_fallback_need_key">Fallback needs a DeepSeek key. Please enter it first.</string>
+    <string name="translate_key_hint_no_key">Free endpoint, no API key needed</string>
+    <string name="translate_key_hint_mymemory">Optional: add your email to raise the free quota from 5,000 to 50,000 characters/day (stored on this device only)</string>
+    <string name="translate_key_hint_azure">Format: region:key (e.g. eastasia:YOUR_KEY); Azure Translator F0 is free for 2M characters/month</string>
+    <string name="translate_key_hint_azure_speech">Format: region:key (e.g. eastasia:YOUR_KEY); Azure Speech F0 is free for 5 hours/month</string>
+    <string name="translate_key_hint_baidu">Format: AppID:secret; Baidu Translate Standard is free for 50K characters/month (1M after personal verification)</string>
+    <string name="translate_model_hint_azure_speech">Recognition language (default zh-CN; also en-US / ja-JP / ko-KR / ru-RU)</string>
+    <string name="translate_card_detail_multi">ASR: %1$s · Translate: %2$s · Multi: %3$s</string>
 </resources>

@@ -698,7 +698,7 @@
     <string name="translate_base_hint">例：https://api.example.com/v1</string>
     <string name="translate_test_asr_ok">接続成功（%1$d ms）</string>
     <string name="translate_test_asr_ok_text">接続成功（%1$d ms、認識結果：%2$s）</string>
-    <string name="translate_err_provider_incomplete">サービス設定が不完全です：API Key を入力してください。カスタムサービスには Base URL とモデル名も必要です</string>
+    <string name="translate_err_provider_incomplete">サービス設定が不完全です：API Key（一部は region:Key や AppID:シークレット形式）、モデル名、Base URL を確認してください</string>
     <string name="card_translate">音声翻訳</string>
     <string name="translate_card_state_on">翻訳オン（フローティングマイク動作中）</string>
     <string name="translate_card_state_off">翻訳オフ</string>
@@ -710,4 +710,20 @@
     <string name="translate_card_need_setup">先に翻訳設定で API Key を入力し、マイクとオーバーレイの権限を許可してください</string>
     <string name="translate_card_mic_already">フローティングマイクはすでに動作中です</string>
     <string name="translate_card_stopped">音声翻訳をオフにしました</string>
+    <string name="translate_format_multilingual">原文 + 多言語（1 行目は原文、以降に選択した各言語）</string>
+    <string name="translate_multi_langs_label">多言語モードで表示する言語（固定順：英語 → 日本語 → 韓国語 → ロシア語。1 行目は常に原文）</string>
+    <string name="translate_multi_need_one">少なくとも 1 つの言語を選択してください</string>
+    <string name="translate_section_fallback">予備手段（既定はオフ）</string>
+    <string name="translate_fallback_note">メインのサービス（無料インターフェースなど）でネットワーク・レート制限・障害が起きた場合、自動的に DeepSeek で再試行します。予備は常に DeepSeek を使用し、DeepSeek の Key が必要です。既定はオフです。</string>
+    <string name="translate_fallback_key_hint">DeepSeek 予備 Key（DeepSeek サービスと共通、この端末にのみ保存）</string>
+    <string name="translate_fallback_mt">翻訳に失敗したら DeepSeek 予備翻訳を使う</string>
+    <string name="translate_fallback_asr">音声認識に失敗したら DeepSeek 予備認識を使う</string>
+    <string name="translate_fallback_need_key">予備手段には DeepSeek Key が必要です。先に入力してください</string>
+    <string name="translate_key_hint_no_key">無料インターフェースのため Key 不要</string>
+    <string name="translate_key_hint_mymemory">任意：メールを入れると無料枠が 1 日 5,000 文字から 50,000 文字に増えます（この端末にのみ保存）</string>
+    <string name="translate_key_hint_azure">形式：region:Key（例 eastasia:あなたのKey）。Azure 翻訳 F0 は毎月 200 万文字まで無料</string>
+    <string name="translate_key_hint_azure_speech">形式：region:Key（例 eastasia:あなたのKey）。Azure 音声 F0 は毎月 5 時間まで無料</string>
+    <string name="translate_key_hint_baidu">形式：AppID:シークレット。百度翻訳スタンダードは毎月 5 万文字無料、個人認証後は毎月 100 万文字</string>
+    <string name="translate_model_hint_azure_speech">認識言語（既定 zh-CN。en-US / ja-JP / ko-KR / ru-RU も可）</string>
+    <string name="translate_card_detail_multi">認識：%1$s · 翻訳：%2$s · 多言語：%3$s</string>
 </resources>

@@ -12,7 +12,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
@@ -36,6 +38,9 @@ import com.vrcdevicecheck.osc.translate.TranslateLog;
 import com.vrcdevicecheck.osc.translate.TranslateProvider;
 import com.vrcdevicecheck.osc.translate.TranslateService;
 import com.vrcdevicecheck.osc.translate.TranslateSettings;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 语音翻译设置页。
@@ -61,7 +66,13 @@ public class TranslateSettingsActivity extends BaseActivity {
     private TextView logView;
     private ProviderPanel asrPanel;
     private ProviderPanel mtPanel;
+    private LinearLayout multiLangBox;
+    private TextView multiLangLabel;
+    private EditText fallbackKeyInput;
+    private CheckBox fallbackMtCheck;
+    private CheckBox fallbackAsrCheck;
 
+    private boolean syncingDeepSeekKey;
     private boolean suppressEnable;
     private boolean pendingEnable;
     private boolean waitingOverlay;
@@ -277,14 +288,57 @@ public class TranslateSettingsActivity extends BaseActivity {
                     }
                 });
         addChoiceSpinner(R.string.translate_format_label,
-                new int[]{R.string.translate_format_translation, R.string.translate_format_bilingual},
-                ts.getChatboxFormat(), new IntSetter() {
+                new int[]{R.string.translate_format_translation, R.string.translate_format_bilingual,
+                        R.string.translate_format_multilingual},
+                ts.getOutputMode(), new IntSetter() {
                     @Override
                     public void set(int value) {
-                        ts.setChatboxFormat(value);
+                        ts.setOutputMode(value);
+                        updateMultiLangVisibility();
                         TranslateService.onSettingsChanged();
                     }
                 });
+
+        // 多语言模式选择：固定顺序 英 → 日 → 韩 → 俄，第一行始终是原文
+        multiLangLabel = new TextView(this);
+        multiLangLabel.setTextSize(12f);
+        multiLangLabel.setTextColor(getColor(R.color.text_secondary));
+        multiLangLabel.setLineSpacing(dp(2), 1f);
+        multiLangLabel.setText(R.string.translate_multi_langs_label);
+        root.addView(multiLangLabel, topMargin(6));
+
+        multiLangBox = new LinearLayout(this);
+        multiLangBox.setOrientation(LinearLayout.VERTICAL);
+        final List<String> initialMulti = ts.getMultiLangs();
+        for (final String code : TranslateSettings.MULTI_LANG_CODES) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(TranslateSettings.languageLabel(this, code));
+            cb.setTextSize(13f);
+            cb.setTextColor(getColor(R.color.text_primary));
+            cb.setChecked(initialMulti.contains(code));
+            cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    if (!buttonView.isPressed()) return;
+                    List<String> selected = new ArrayList<String>();
+                    for (int i = 0; i < multiLangBox.getChildCount(); i++) {
+                        View child = multiLangBox.getChildAt(i);
+                        if (child instanceof CheckBox && ((CheckBox) child).isChecked()) {
+                            selected.add(TranslateSettings.MULTI_LANG_CODES[i]);
+                        }
+                    }
+                    if (selected.isEmpty()) {
+                        buttonView.setChecked(true);
+                        toast(getString(R.string.translate_multi_need_one));
+                        return;
+                    }
+                    ts.setMultiLangs(selected);
+                    TranslateService.onSettingsChanged();
+                }
+            });
+            multiLangBox.addView(cb);
+        }
+        root.addView(multiLangBox, topMargin(2));
 
         CheckBox pauseReport = new CheckBox(this);
         pauseReport.setText(R.string.translate_pause_report);
@@ -309,6 +363,73 @@ public class TranslateSettingsActivity extends BaseActivity {
             }
         });
         root.addView(reverseChatbox, topMargin(2));
+
+        // ---- 备用方案（默认关闭，固定用 DeepSeek 兜底） ----
+        root.addView(sectionTitle(R.string.translate_section_fallback), topMargin(16));
+
+        TextView fallbackNote = new TextView(this);
+        fallbackNote.setTextSize(12f);
+        fallbackNote.setTextColor(getColor(R.color.text_secondary));
+        fallbackNote.setLineSpacing(dp(2), 1f);
+        fallbackNote.setText(R.string.translate_fallback_note);
+        root.addView(fallbackNote, topMargin(2));
+
+        fallbackKeyInput = new EditText(this);
+        fallbackKeyInput.setSingleLine(true);
+        fallbackKeyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        fallbackKeyInput.setTextSize(13f);
+        fallbackKeyInput.setHint(R.string.translate_fallback_key_hint);
+        fallbackKeyInput.setText(ts.getKey("deepseek"));
+        root.addView(fallbackKeyInput, topMargin(6));
+        fallbackKeyInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                onDeepSeekKeyEdited(fallbackKeyInput, s == null ? "" : s.toString());
+            }
+        });
+
+        fallbackMtCheck = new CheckBox(this);
+        fallbackMtCheck.setText(R.string.translate_fallback_mt);
+        fallbackMtCheck.setTextSize(13f);
+        fallbackMtCheck.setChecked(ts.isMtFallbackEnabled());
+        fallbackMtCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (!buttonView.isPressed()) return;
+                ts.setMtFallbackEnabled(isChecked);
+                if (isChecked && ts.getKey("deepseek").isEmpty()) {
+                    toast(getString(R.string.translate_fallback_need_key));
+                }
+                TranslateService.onSettingsChanged();
+            }
+        });
+        root.addView(fallbackMtCheck, topMargin(4));
+
+        fallbackAsrCheck = new CheckBox(this);
+        fallbackAsrCheck.setText(R.string.translate_fallback_asr);
+        fallbackAsrCheck.setTextSize(13f);
+        fallbackAsrCheck.setChecked(ts.isAsrFallbackEnabled());
+        fallbackAsrCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (!buttonView.isPressed()) return;
+                ts.setAsrFallbackEnabled(isChecked);
+                if (isChecked && ts.getKey("deepseek").isEmpty()) {
+                    toast(getString(R.string.translate_fallback_need_key));
+                }
+                TranslateService.onSettingsChanged();
+            }
+        });
+        root.addView(fallbackAsrCheck, topMargin(2));
+        updateMultiLangVisibility();
 
         // ---- 每日额度 ----
         root.addView(sectionTitle(R.string.translate_section_quota), topMargin(16));
@@ -611,6 +732,22 @@ public class TranslateSettingsActivity extends BaseActivity {
         panel.keyInput.setTextSize(13f);
         panel.keyInput.setHint(R.string.translate_key_hint);
         root.addView(panel.keyInput, topMargin(6));
+        panel.keyInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if ("deepseek".equals(panel.current().keyId)) {
+                    onDeepSeekKeyEdited(panel.keyInput, s == null ? "" : s.toString());
+                }
+            }
+        });
 
         panel.showKey = new CheckBox(this);
         panel.showKey.setText(R.string.translate_show_key);
@@ -723,9 +860,20 @@ public class TranslateSettingsActivity extends BaseActivity {
         TranslateProvider p = panel.current();
         panel.suppress = true;
         panel.keyInput.setText(ts.getKey(p.keyId));
-        panel.keyInput.setHint(getString(R.string.translate_key_hint_for, p.label));
+        if (p.keyHintRes != 0) {
+            panel.keyInput.setHint(p.keyHintRes);
+        } else if (p.keyOptional) {
+            panel.keyInput.setHint(R.string.translate_key_hint_no_key);
+        } else {
+            panel.keyInput.setHint(getString(R.string.translate_key_hint_for, p.label));
+        }
+        panel.keyInput.setVisibility(p.keyHidden ? View.GONE : View.VISIBLE);
+        panel.showKey.setVisibility(p.keyHidden ? View.GONE : View.VISIBLE);
+        if (p.keyHidden) panel.showKey.setChecked(false);
         panel.modelInput.setText(ts.getModelOverride(p.id));
-        if (p.model.isEmpty()) {
+        if (p.modelHintRes != 0) {
+            panel.modelInput.setHint(p.modelHintRes);
+        } else if (p.model.isEmpty()) {
             panel.modelInput.setHint(R.string.translate_model_required_hint);
         } else {
             panel.modelInput.setHint(getString(R.string.translate_model_hint, p.model));
@@ -762,6 +910,43 @@ public class TranslateSettingsActivity extends BaseActivity {
     private void saveAllPanels() {
         persistPanel(asrPanel);
         persistPanel(mtPanel);
+        if (fallbackKeyInput != null) {
+            ts.setKey("deepseek", textOf(fallbackKeyInput));
+        }
+    }
+
+    /** 正文提示：多语言选项只在“原文 + 多语言”模式下显示 */
+    private void updateMultiLangVisibility() {
+        if (multiLangBox == null || multiLangLabel == null) return;
+        int vis = ts.getOutputMode() == TranslateSettings.MODE_MULTILINGUAL ? View.VISIBLE : View.GONE;
+        multiLangLabel.setVisibility(vis);
+        multiLangBox.setVisibility(vis);
+    }
+
+    /**
+     * DeepSeek Key 是按厂商共享的：ASH/翻译面板选了 DeepSeek、或备用方案输入框里的改动，
+     * 都实时同步到其它 DeepSeek 输入框与存储，避免两边不一致。
+     */
+    private void onDeepSeekKeyEdited(EditText source, String raw) {
+        if (syncingDeepSeekKey) return;
+        String value = raw == null ? "" : raw.trim();
+        syncingDeepSeekKey = true;
+        ts.setKey("deepseek", value);
+        if (fallbackKeyInput != null && fallbackKeyInput != source
+                && !value.equals(textOf(fallbackKeyInput))) {
+            fallbackKeyInput.setText(value);
+        }
+        if (asrPanel != null && asrPanel.keyInput != source
+                && "deepseek".equals(asrPanel.current().keyId)
+                && !value.equals(textOf(asrPanel.keyInput))) {
+            asrPanel.keyInput.setText(value);
+        }
+        if (mtPanel != null && mtPanel.keyInput != source
+                && "deepseek".equals(mtPanel.current().keyId)
+                && !value.equals(textOf(mtPanel.keyInput))) {
+            mtPanel.keyInput.setText(value);
+        }
+        syncingDeepSeekKey = false;
     }
 
     private static String textOf(EditText input) {
@@ -783,7 +968,7 @@ public class TranslateSettingsActivity extends BaseActivity {
         final String key = ts.getKeyFor(p);
         final String base = ts.effectiveBaseUrl(p);
         final String model = ts.effectiveModel(p);
-        if (key.isEmpty()) {
+        if (key.isEmpty() && !p.keyOptional) {
             panel.testStatus.setTextColor(getColor(R.color.err));
             panel.testStatus.setText(R.string.translate_err_no_key);
             return;

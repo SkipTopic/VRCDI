@@ -50,14 +50,59 @@ public class TranslateProviderTest {
         for (TranslateProvider p : TranslateProvider.ASR) {
             assertTrue(p.id,
                     p.protocol == TranslateProvider.PROTO_DEEPSEEK_ASR
-                            || p.protocol == TranslateProvider.PROTO_OPENAI_ASR);
+                            || p.protocol == TranslateProvider.PROTO_OPENAI_ASR
+                            || p.protocol == TranslateProvider.PROTO_AZURE_SPEECH);
             assertFalse(p.id, p.thinkingOff);
         }
         for (TranslateProvider p : TranslateProvider.MT) {
             assertTrue(p.id,
                     p.protocol == TranslateProvider.PROTO_OPENAI_CHAT
-                            || p.protocol == TranslateProvider.PROTO_DEEPL);
+                            || p.protocol == TranslateProvider.PROTO_DEEPL
+                            || p.protocol == TranslateProvider.PROTO_MS_EDGE_FREE
+                            || p.protocol == TranslateProvider.PROTO_MYMEMORY
+                            || p.protocol == TranslateProvider.PROTO_AZURE_TRANSLATOR
+                            || p.protocol == TranslateProvider.PROTO_BAIDU);
         }
+    }
+
+    @Test
+    public void freeKeylessProvidersAreAvailableAndHiddenKey() {
+        TranslateProvider edge = TranslateProvider.findMt("msedge_mt");
+        TranslateProvider memory = TranslateProvider.findMt("mymemory_mt");
+        assertEquals(TranslateProvider.PROTO_MS_EDGE_FREE, edge.protocol);
+        assertEquals(TranslateProvider.PROTO_MYMEMORY, memory.protocol);
+        assertTrue(edge.keyOptional);
+        assertTrue(edge.keyHidden);
+        assertTrue(memory.keyOptional);
+        assertFalse(memory.keyHidden);
+        assertEquals("https://edge.microsoft.com", edge.baseUrl);
+        assertEquals("https://api.mymemory.translated.net", memory.baseUrl);
+    }
+
+    @Test
+    public void azureAndBaiduUseCompositeKeysAndCustomHints() {
+        TranslateProvider azure = TranslateProvider.findMt("azure_mt");
+        TranslateProvider baidu = TranslateProvider.findMt("baidu_mt");
+        TranslateProvider speech = TranslateProvider.findAsr("azure_speech_asr");
+        assertTrue(TranslateSettings.needsCompositeKey(azure.protocol));
+        assertTrue(TranslateSettings.needsCompositeKey(baidu.protocol));
+        assertTrue(TranslateSettings.needsCompositeKey(speech.protocol));
+        assertFalse(TranslateSettings.needsCompositeKey(TranslateProvider.PROTO_OPENAI_CHAT));
+        assertFalse(TranslateSettings.needsCompositeKey(TranslateProvider.PROTO_MYMEMORY));
+        assertTrue(azure.keyHintRes != 0);
+        assertTrue(baidu.keyHintRes != 0);
+        assertTrue(speech.keyHintRes != 0);
+        assertTrue(speech.modelHintRes != 0);
+        assertEquals("zh-CN", speech.model);
+        assertTrue(speech.usesModel);
+    }
+
+    @Test
+    public void fallbackProvidersExist() {
+        assertNotNull(TranslateProvider.findAsr(TranslateProvider.FALLBACK_ASR_ID));
+        assertNotNull(TranslateProvider.findMt(TranslateProvider.FALLBACK_MT_ID));
+        assertEquals(TranslateProvider.FALLBACK_ASR_ID, TranslateProvider.findAsr(TranslateProvider.FALLBACK_ASR_ID).id);
+        assertEquals(TranslateProvider.FALLBACK_MT_ID, TranslateProvider.findMt(TranslateProvider.FALLBACK_MT_ID).id);
     }
 
     @Test
@@ -79,14 +124,14 @@ public class TranslateProviderTest {
             if (p.custom) continue;
             assertTrue(p.id, p.baseUrl.startsWith("https://"));
             assertFalse(p.id, p.baseUrl.endsWith("/"));
+            if (p.usesModel) assertFalse("model default missing: " + p.id, p.model.isEmpty());
         }
         for (TranslateProvider p : TranslateProvider.MT) {
             if (p.custom) continue;
             assertTrue(p.id, p.baseUrl.startsWith("https://"));
             assertFalse(p.id, p.baseUrl.endsWith("/"));
-            if (p.protocol != TranslateProvider.PROTO_DEEPL) {
-                assertFalse("model default missing: " + p.id, p.model.isEmpty());
-            }
+            if (p.usesModel) assertFalse("model default missing: " + p.id, p.model.isEmpty());
+            if (p.keyHidden) assertTrue(p.id, p.keyOptional);
         }
     }
 

@@ -338,17 +338,19 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
                 android.R.layout.simple_spinner_item,
                 new String[]{getString(R.string.translate_format_translation),
-                        getString(R.string.translate_format_bilingual)});
+                        getString(R.string.translate_format_bilingual),
+                        getString(R.string.translate_format_multilingual)});
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerTranslateFormat.setAdapter(adapter);
         spinnerTranslateFormat.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (applyingSettings) return;
-                int format = position == 0
-                        ? TranslateSettings.FORMAT_TRANSLATION_ONLY : TranslateSettings.FORMAT_BILINGUAL;
-                if (translateSettings.getChatboxFormat() == format) return;
-                translateSettings.setChatboxFormat(format);
+                int mode = position == 0 ? TranslateSettings.MODE_TRANSLATION_ONLY
+                        : (position == 2 ? TranslateSettings.MODE_MULTILINGUAL
+                        : TranslateSettings.MODE_BILINGUAL);
+                if (translateSettings.getOutputMode() == mode) return;
+                translateSettings.setOutputMode(mode);
                 TranslateService.onSettingsChanged();
                 refreshTranslateCard();
             }
@@ -454,14 +456,24 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         textTranslateState.setText(running
                 ? getString(R.string.translate_card_state_on)
                 : getString(R.string.translate_card_state_off));
-        textTranslateDetail.setText(getString(R.string.translate_card_detail, asr.label, mt.label));
+        int mode = translateSettings.getOutputMode();
+        if (mode == TranslateSettings.MODE_MULTILINGUAL) {
+            StringBuilder langs = new StringBuilder();
+            for (String code : translateSettings.getMultiLangs()) {
+                if (langs.length() > 0) langs.append("/");
+                langs.append(TranslateSettings.languageLabel(this, code));
+            }
+            textTranslateDetail.setText(getString(R.string.translate_card_detail_multi,
+                    asr.label, mt.label, langs.toString()));
+        } else {
+            textTranslateDetail.setText(getString(R.string.translate_card_detail, asr.label, mt.label));
+        }
         boolean on = running || translateSettings.isEnabled();
         if (switchTranslateEnable.isChecked() != on) switchTranslateEnable.setChecked(on);
-        int fmt = translateSettings.getChatboxFormat() == TranslateSettings.FORMAT_BILINGUAL ? 1 : 0;
-        if (spinnerTranslateFormat.getSelectedItemPosition() != fmt) {
+        if (spinnerTranslateFormat.getSelectedItemPosition() != mode) {
             boolean prev = applyingSettings;
             applyingSettings = true;
-            spinnerTranslateFormat.setSelection(fmt, false);
+            spinnerTranslateFormat.setSelection(mode, false);
             applyingSettings = prev;
         }
     }

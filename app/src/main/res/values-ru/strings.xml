@@ -698,7 +698,7 @@
     <string name="translate_base_hint">напр. https://api.example.com/v1</string>
     <string name="translate_test_asr_ok">Подключение успешно (за %1$d мс)</string>
     <string name="translate_test_asr_ok_text">Подключение успешно (за %1$d мс, распознано: %2$s)</string>
-    <string name="translate_err_provider_incomplete">Настройки сервиса неполные: укажите API-ключ; для своего сервиса также нужны Base URL и имя модели</string>
+    <string name="translate_err_provider_incomplete">Настройки сервиса неполные: проверьте API-ключ (для некоторых формат region:Key или AppID:секрет), имя модели и Base URL</string>
     <string name="card_translate">Голосовой перевод</string>
     <string name="translate_card_state_on">Перевод включён (плавающий микрофон работает)</string>
     <string name="translate_card_state_off">Перевод выключен</string>
@@ -710,4 +710,20 @@
     <string name="translate_card_need_setup">Сначала укажите API-ключи и разрешите микрофон и наложение в настройках перевода</string>
     <string name="translate_card_mic_already">Плавающий микрофон уже запущен</string>
     <string name="translate_card_stopped">Голосовой перевод выключен</string>
+    <string name="translate_format_multilingual">Оригинал + несколько языков (1-я строка — оригинал, далее каждый выбранный язык)</string>
+    <string name="translate_multi_langs_label">Языки в режиме мультиязычности (порядок: английский → японский → корейский → русский; 1-я строка всегда оригинал)</string>
+    <string name="translate_multi_need_one">Оставьте хотя бы один язык</string>
+    <string name="translate_section_fallback">Резервный вариант (по умолчанию выключен)</string>
+    <string name="translate_fallback_note">Если основной сервис (например, бесплатный интерфейс) даст сбой сети, лимита или сервиса, автоматически повторит запрос через DeepSeek. Резерв всегда использует DeepSeek и требует ключ DeepSeek. По умолчанию выключен.</string>
+    <string name="translate_fallback_key_hint">Резервный ключ DeepSeek (общий с сервисом DeepSeek, хранится только здесь)</string>
+    <string name="translate_fallback_mt">При ошибке перевода использовать резерв DeepSeek</string>
+    <string name="translate_fallback_asr">При ошибке распознавания речи использовать резерв DeepSeek</string>
+    <string name="translate_fallback_need_key">Для резерва нужен ключ DeepSeek. Сначала введите его</string>
+    <string name="translate_key_hint_no_key">Бесплатный интерфейс, ключ не нужен</string>
+    <string name="translate_key_hint_mymemory">Необязательно: укажите email, чтобы поднять бесплатный лимит с 5000 до 50000 символов в день (хранится только здесь)</string>
+    <string name="translate_key_hint_azure">Формат: region:Key (напр. eastasia:ВАШ_КЛЮЧ); Azure Translator F0 — 2 млн символов в месяц бесплатно</string>
+    <string name="translate_key_hint_azure_speech">Формат: region:Key (напр. eastasia:ВАШ_КЛЮЧ); Azure Speech F0 — 5 часов в месяц бесплатно</string>
+    <string name="translate_key_hint_baidu">Формат: AppID:секрет; Baidu Translate Standard — 50 тыс. символов в месяц бесплатно (1 млн после личной верификации)</string>
+    <string name="translate_model_hint_azure_speech">Язык распознавания (по умолчанию zh-CN; также en-US / ja-JP / ko-KR / ru-RU)</string>
+    <string name="translate_card_detail_multi">ASR: %1$s · Перевод: %2$s · Мультиязычность: %3$s</string>
 </resources>

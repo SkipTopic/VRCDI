@@ -711,7 +711,7 @@
     <string name="translate_base_hint">예: https://api.example.com/v1</string>
     <string name="translate_test_asr_ok">연결 성공(%1$d ms)</string>
     <string name="translate_test_asr_ok_text">연결 성공(%1$d ms, 인식 결과: %2$s)</string>
-    <string name="translate_err_provider_incomplete">서비스 설정이 완전하지 않습니다: API Key를 입력하세요. 사용자 지정 서비스에는 Base URL과 모델 이름도 필요합니다</string>
+    <string name="translate_err_provider_incomplete">서비스 설정이 완전하지 않습니다: API Key(일부는 region:Key 또는 AppID:시크릿 형식), 모델 이름, Base URL을 확인하세요</string>
     <string name="card_translate">음성 번역</string>
     <string name="translate_card_state_on">번역 켜짐(플로팅 마이크 실행 중)</string>
     <string name="translate_card_state_off">번역 꺼짐</string>
@@ -723,4 +723,20 @@
     <string name="translate_card_need_setup">먼저 번역 설정에서 API Key를 입력하고 마이크·오버레이 권한을 허용하세요</string>
     <string name="translate_card_mic_already">플로팅 마이크가 이미 실행 중입니다</string>
     <string name="translate_card_stopped">음성 번역을 껐습니다</string>
+    <string name="translate_format_multilingual">원문 + 다국어(1행은 원문, 이후 선택한 언어별 한 줄)</string>
+    <string name="translate_multi_langs_label">다국어 모드에서 표시할 언어(고정 순서: 영어 → 일본어 → 한국어 → 러시아어, 1행은 항상 원문)</string>
+    <string name="translate_multi_need_one">최소 한 개 언어는 선택해야 합니다</string>
+    <string name="translate_section_fallback">예비 수단(기본 꺼짐)</string>
+    <string name="translate_fallback_note">기본 서비스(무료 인터페이스 등)에서 네트워크·속도 제한·장애가 발생하면 자동으로 DeepSeek로 다시 시도합니다. 예비는 항상 DeepSeek를 사용하며 DeepSeek Key가 필요합니다. 기본은 꺼짐입니다.</string>
+    <string name="translate_fallback_key_hint">DeepSeek 예비 Key(DeepSeek 서비스와 공유, 이 기기에만 저장)</string>
+    <string name="translate_fallback_mt">번역 실패 시 DeepSeek 예비 번역 사용</string>
+    <string name="translate_fallback_asr">음성 인식 실패 시 DeepSeek 예비 인식 사용</string>
+    <string name="translate_fallback_need_key">예비 수단에는 DeepSeek Key가 필요합니다. 먼저 입력하세요</string>
+    <string name="translate_key_hint_no_key">무료 인터페이스라 Key가 필요 없습니다</string>
+    <string name="translate_key_hint_mymemory">선택: 이메일을 입력하면 무료 한도가 하루 5,000자에서 50,000자로 늘어납니다(이 기기에만 저장)</string>
+    <string name="translate_key_hint_azure">형식: region:Key(예: eastasia:내Key). Azure 번역 F0는 월 200만 자 무료</string>
+    <string name="translate_key_hint_azure_speech">형식: region:Key(예: eastasia:내Key). Azure 음성 F0는 월 5시간 무료</string>
+    <string name="translate_key_hint_baidu">형식: AppID:시크릿. 바이두 번역 표준판은 월 5만 자 무료, 개인 인증 후 월 100만 자</string>
+    <string name="translate_model_hint_azure_speech">인식 언어(기본 zh-CN, en-US / ja-JP / ko-KR / ru-RU 가능)</string>
+    <string name="translate_card_detail_multi">인식: %1$s · 번역: %2$s · 다국어: %3$s</string>
 </resources>

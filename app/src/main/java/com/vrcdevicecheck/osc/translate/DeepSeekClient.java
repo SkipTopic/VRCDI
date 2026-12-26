@@ -11,7 +11,9 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.Charset;
+import java.security.MessageDigest;
 import java.util.Locale;
 
 /**
@@ -108,6 +110,9 @@ public final class DeepSeekClient {
         if (base.isEmpty()) {
             throw new ApiException(ERR_BAD_RESPONSE, "base url missing");
         }
+        if (p.protocol == TranslateProvider.PROTO_AZURE_SPEECH) {
+            return transcribeAzureSpeech(base, model, key, wav, allowEmpty);
+        }
 
         boolean deepseek = p.protocol == TranslateProvider.PROTO_DEEPSEEK_ASR;
         if (!deepseek && (model == null || model.trim().isEmpty())) {
@@ -198,15 +203,24 @@ public final class DeepSeekClient {
     public static String translate(TranslateProvider p, String baseUrl, String model,
                                    String apiKey, String text,
                                    String srcCode, String dstCode, boolean forward) throws ApiException {
-        String key = requireKey(apiKey);
         if (text == null || text.trim().isEmpty()) {
             throw new ApiException(ERR_EMPTY, "empty input");
         }
         if (p == null) p = TranslateProvider.DEFAULT_MT;
-        if (p.protocol == TranslateProvider.PROTO_DEEPL) {
-            return translateDeepl(p, baseUrl, key, text, srcCode, dstCode);
+        switch (p.protocol) {
+            case TranslateProvider.PROTO_DEEPL:
+                return translateDeepl(p, baseUrl, requireKey(apiKey), text, srcCode, dstCode);
+            case TranslateProvider.PROTO_MS_EDGE_FREE:
+                return translateEdgeFree(baseUrl, text, srcCode, dstCode);
+            case TranslateProvider.PROTO_MYMEMORY:
+                return translateMyMemory(baseUrl, apiKey, text, srcCode, dstCode);
+            case TranslateProvider.PROTO_AZURE_TRANSLATOR:
+                return translateAzure(requireKey(apiKey), baseUrl, text, srcCode, dstCode);
+            case TranslateProvider.PROTO_BAIDU:
+                return translateBaidu(requireKey(apiKey), baseUrl, text, srcCode, dstCode);
+            default:
+                return translateChat(p, baseUrl, model, requireKey(apiKey), text, srcCode, dstCode, forward);
         }
-        return translateChat(p, baseUrl, model, key, text, srcCode, dstCode, forward);
     }
 
     private static String translateChat(TranslateProvider p, String baseUrl, String model,
@@ -392,6 +406,428 @@ public final class DeepSeekClient {
         return "";
     }
 
+    // ==================== 免费 / 其他专有协议 ====================
+
+    /** 微软 Edge 网页翻译免费接口（免 Key，非官方，随时可能变化；2026-12-26 实测可用） */
+    private static String translateEdgeFree(String baseUrl, String text,
+                                            String srcCode, String dstCode) throws ApiException {
+        String base = normalizeBase(baseUrl);
+        if (base.isEmpty()) base = "https://edge.microsoft.com";
+        StringBuilder url = new StringBuilder(base).append("/translate/translatetext?");
+        String from = edgeLang(srcCode, true);
+        if (!from.isEmpty()) url.append("from=").append(from).append("&");
+        url.append("to=").append(edgeLang(dstCode, false));
+
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url.toString()).openConnection();
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+
+            JSONArray req = new JSONArray();
+            req.put(text.trim());
+            byte[] payload = req.toString().getBytes(UTF8);
+            conn.setFixedLengthStreamingMode(payload.length);
+            OutputStream out = conn.getOutputStream();
+            out.write(payload);
+            out.flush();
+            out.close();
+
+            int code = conn.getResponseCode();
+            String respBody = readBody(conn, code);
+            if (code != HttpURLConnection.HTTP_OK) throw httpError(code, respBody, false);
+            try {
+                JSONArray arr = new JSONArray(respBody);
+                JSONArray trans = arr.getJSONObject(0).getJSONArray("translations");
+                String raw = trans.getJSONObject(0).optString("text", "");
+                String cleaned = cleanTranslation(raw);
+                if (cleaned.isEmpty()) throw new ApiException(ERR_EMPTY, "edge translate empty");
+                return cleaned;
+            } catch (JSONException e) {
+                throw new ApiException(ERR_BAD_RESPONSE, "edge json: " + trimDetail(respBody));
+            }
+        } catch (ApiException e) {
+            throw e;
+        } catch (SocketTimeoutException e) {
+            throw new ApiException(ERR_TIMEOUT, "edge timeout");
+        } catch (IOException e) {
+            throw new ApiException(ERR_NETWORK, e.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(e.getMessage())));
+        } catch (Throwable t) {
+            throw new ApiException(ERR_UNKNOWN, t.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(t.getMessage())));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String edgeLang(String code, boolean source) {
+        if (code == null || code.isEmpty()) return source ? "" : "en";
+        if ("auto".equals(code)) return source ? "" : "en";
+        if ("zh".equals(code)) return "zh-Hans";
+        if ("en".equals(code)) return "en";
+        if ("ja".equals(code)) return "ja";
+        if ("ko".equals(code)) return "ko";
+        if ("ru".equals(code)) return "ru";
+        return source ? "" : "en";
+    }
+
+    /**
+     * MyMemory 翻译记忆 API（免 Key）。匿名每天 5000 字符；Key 字段填邮箱（de 参数）可到 50000 字符/天。
+     * 2026-12-26 实测可用。
+     */
+    private static String translateMyMemory(String baseUrl, String email, String text,
+                                            String srcCode, String dstCode) throws ApiException {
+        String base = normalizeBase(baseUrl);
+        if (base.isEmpty()) base = "https://api.mymemory.translated.net";
+        String q = truncateUtf8(text.trim(), 480);
+        String pair = myMemoryLang(srcCode, true) + "|" + myMemoryLang(dstCode, false);
+        StringBuilder url = new StringBuilder(base)
+                .append("/get?q=").append(urlEncode(q))
+                .append("&langpair=").append(urlEncode(pair));
+        String mail = email == null ? "" : email.trim();
+        if (mail.contains("@")) url.append("&de=").append(urlEncode(mail));
+
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url.toString()).openConnection();
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestMethod("GET");
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+            int code = conn.getResponseCode();
+            String respBody = readBody(conn, code);
+            if (code != HttpURLConnection.HTTP_OK) throw httpError(code, respBody, false);
+            try {
+                JSONObject json = new JSONObject(respBody);
+                JSONObject data = json.optJSONObject("responseData");
+                String translated = data == null ? "" : data.optString("translatedText", "");
+                int status = json.optInt("responseStatus", 200);
+                String upper = translated.toUpperCase(Locale.US);
+                if (upper.contains("MYMEMORY WARNING") || status == 429 || json.optBoolean("quotaFinished", false)) {
+                    throw new ApiException(ERR_RATE_LIMIT, "mymemory daily limit: " + trimDetail(translated));
+                }
+                if (status != 200) {
+                    throw new ApiException(ERR_BAD_RESPONSE, "mymemory status " + status + ": " + trimDetail(respBody));
+                }
+                String cleaned = cleanTranslation(translated);
+                if (cleaned.isEmpty()) throw new ApiException(ERR_EMPTY, "mymemory empty");
+                return cleaned;
+            } catch (JSONException e) {
+                throw new ApiException(ERR_BAD_RESPONSE, "mymemory json: " + trimDetail(respBody));
+            }
+        } catch (ApiException e) {
+            throw e;
+        } catch (SocketTimeoutException e) {
+            throw new ApiException(ERR_TIMEOUT, "mymemory timeout");
+        } catch (IOException e) {
+            throw new ApiException(ERR_NETWORK, e.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(e.getMessage())));
+        } catch (Throwable t) {
+            throw new ApiException(ERR_UNKNOWN, t.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(t.getMessage())));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String myMemoryLang(String code, boolean source) {
+        if (code == null || code.isEmpty()) return source ? "Autodetect" : "en";
+        if ("auto".equals(code)) return source ? "Autodetect" : "en";
+        if ("zh".equals(code)) return "zh-CN";
+        if ("en".equals(code)) return "en";
+        if ("ja".equals(code)) return "ja";
+        if ("ko".equals(code)) return "ko";
+        if ("ru".equals(code)) return "ru";
+        return source ? "Autodetect" : "en";
+    }
+
+    /** 微软 Azure 翻译 F0（每月 200 万字符免费）。Key 字段格式：region:key */
+    private static String translateAzure(String compositeKey, String baseUrl, String text,
+                                         String srcCode, String dstCode) throws ApiException {
+        String[] cred = parseCompositeKey(compositeKey, "region:key");
+        String region = cred[0];
+        String key = cred[1];
+        String base = normalizeBase(baseUrl);
+        if (base.isEmpty()) base = "https://api.cognitive.microsofttranslator.com";
+        StringBuilder url = new StringBuilder(base)
+                .append("/translate?api-version=3.0&to=").append(azureLang(dstCode));
+        String from = azureLang(srcCode);
+        if (!from.isEmpty()) url.append("&from=").append(from);
+
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url.toString()).openConnection();
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Ocp-Apim-Subscription-Key", key);
+            conn.setRequestProperty("Ocp-Apim-Subscription-Region", region);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+
+            JSONObject item = new JSONObject();
+            item.put("Text", text.trim());
+            JSONArray req = new JSONArray();
+            req.put(item);
+            byte[] payload = req.toString().getBytes(UTF8);
+            conn.setFixedLengthStreamingMode(payload.length);
+            OutputStream out = conn.getOutputStream();
+            out.write(payload);
+            out.flush();
+            out.close();
+
+            int code = conn.getResponseCode();
+            String respBody = readBody(conn, code);
+            if (code != HttpURLConnection.HTTP_OK) throw httpError(code, respBody, false);
+            try {
+                JSONArray arr = new JSONArray(respBody);
+                JSONArray trans = arr.getJSONObject(0).getJSONArray("translations");
+                String raw = trans.getJSONObject(0).optString("text", "");
+                String cleaned = cleanTranslation(raw);
+                if (cleaned.isEmpty()) throw new ApiException(ERR_EMPTY, "azure translate empty");
+                return cleaned;
+            } catch (JSONException e) {
+                throw new ApiException(ERR_BAD_RESPONSE, "azure json: " + trimDetail(respBody));
+            }
+        } catch (ApiException e) {
+            throw e;
+        } catch (SocketTimeoutException e) {
+            throw new ApiException(ERR_TIMEOUT, "azure timeout");
+        } catch (IOException e) {
+            throw new ApiException(ERR_NETWORK, e.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(e.getMessage())));
+        } catch (JSONException e) {
+            throw new ApiException(ERR_UNKNOWN, "build request: " + e.getMessage());
+        } catch (Throwable t) {
+            throw new ApiException(ERR_UNKNOWN, t.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(t.getMessage())));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String azureLang(String code) {
+        if (code == null || code.isEmpty() || "auto".equals(code)) return "";
+        if ("zh".equals(code)) return "zh-Hans";
+        if ("en".equals(code)) return "en";
+        if ("ja".equals(code)) return "ja";
+        if ("ko".equals(code)) return "ko";
+        if ("ru".equals(code)) return "ru";
+        return "";
+    }
+
+    /** 百度翻译开放平台（标准版 5 万字符/月，个人认证 100 万/月）。Key 字段格式：appid:secret */
+    private static String translateBaidu(String compositeKey, String baseUrl, String text,
+                                         String srcCode, String dstCode) throws ApiException {
+        String[] cred = parseCompositeKey(compositeKey, "appid:secret");
+        String appid = cred[0];
+        String secret = cred[1];
+        String base = normalizeBase(baseUrl);
+        if (base.isEmpty()) base = "https://fanyi-api.baidu.com";
+        String url = base + "/api/trans/vip/translate";
+        String q = text.trim();
+        String salt = String.valueOf(System.currentTimeMillis());
+        String sign = md5Hex(appid + q + salt + secret);
+        String form = "q=" + urlEncode(q)
+                + "&from=" + baiduLang(srcCode, true)
+                + "&to=" + baiduLang(dstCode, false)
+                + "&appid=" + urlEncode(appid)
+                + "&salt=" + salt
+                + "&sign=" + sign;
+
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8");
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+            byte[] payload = form.getBytes(UTF8);
+            conn.setFixedLengthStreamingMode(payload.length);
+            OutputStream out = conn.getOutputStream();
+            out.write(payload);
+            out.flush();
+            out.close();
+
+            int code = conn.getResponseCode();
+            String respBody = readBody(conn, code);
+            if (code != HttpURLConnection.HTTP_OK) throw httpError(code, respBody, false);
+            try {
+                JSONObject json = new JSONObject(respBody);
+                String errorCode = json.optString("error_code", "");
+                if (!errorCode.isEmpty() && !"0".equals(errorCode)) {
+                    throw new ApiException(baiduErrorKind(errorCode),
+                            "baidu " + errorCode + ": " + json.optString("error_msg", ""));
+                }
+                JSONArray res = json.optJSONArray("trans_result");
+                if (res == null || res.length() == 0) {
+                    throw new ApiException(ERR_BAD_RESPONSE, "baidu no trans_result: " + trimDetail(respBody));
+                }
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < res.length(); i++) {
+                    if (i > 0) sb.append(' ');
+                    sb.append(res.getJSONObject(i).optString("dst", ""));
+                }
+                String cleaned = cleanTranslation(sb.toString());
+                if (cleaned.isEmpty()) throw new ApiException(ERR_EMPTY, "baidu empty");
+                return cleaned;
+            } catch (JSONException e) {
+                throw new ApiException(ERR_BAD_RESPONSE, "baidu json: " + trimDetail(respBody));
+            }
+        } catch (ApiException e) {
+            throw e;
+        } catch (SocketTimeoutException e) {
+            throw new ApiException(ERR_TIMEOUT, "baidu timeout");
+        } catch (IOException e) {
+            throw new ApiException(ERR_NETWORK, e.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(e.getMessage())));
+        } catch (Throwable t) {
+            throw new ApiException(ERR_UNKNOWN, t.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(t.getMessage())));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String baiduLang(String code, boolean source) {
+        if (code == null || code.isEmpty()) return source ? "auto" : "en";
+        if ("auto".equals(code)) return source ? "auto" : "en";
+        if ("zh".equals(code)) return "zh";
+        if ("en".equals(code)) return "en";
+        if ("ja".equals(code)) return "jp";
+        if ("ko".equals(code)) return "kor";
+        if ("ru".equals(code)) return "ru";
+        return source ? "auto" : "en";
+    }
+
+    private static int baiduErrorKind(String errorCode) {
+        if ("52001".equals(errorCode)) return ERR_TIMEOUT;
+        if ("52002".equals(errorCode)) return ERR_UNKNOWN;
+        if ("52003".equals(errorCode) || "54001".equals(errorCode) || "58000".equals(errorCode)
+                || "58001".equals(errorCode) || "58002".equals(errorCode) || "90107".equals(errorCode)) {
+            return ERR_AUTH;
+        }
+        if ("54003".equals(errorCode) || "54005".equals(errorCode)) return ERR_RATE_LIMIT;
+        if ("54004".equals(errorCode)) return ERR_BALANCE;
+        return ERR_BAD_RESPONSE;
+    }
+
+    /** 微软 Azure 语音识别（F0 每月 5 小时免费）。Key 格式 region:key；language 由调用方传入（默认 zh-CN） */
+    private static String transcribeAzureSpeech(String baseUrl, String language, String compositeKey,
+                                                byte[] wav, boolean allowEmpty) throws ApiException {
+        String[] cred = parseCompositeKey(compositeKey, "region:key");
+        String region = cred[0];
+        String key = cred[1];
+        String lang = language == null ? "" : language.trim();
+        if (lang.isEmpty()) lang = "zh-CN";
+        String base = normalizeBase(baseUrl);
+        if (base.isEmpty()) base = "https://{region}.stt.speech.microsoft.com";
+        base = base.replace("{region}", region);
+        String url = base + "/speech/recognition/conversation/cognitiveservices/v1?language="
+                + urlEncode(lang) + "&format=simple";
+
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Ocp-Apim-Subscription-Key", key);
+            conn.setRequestProperty("Content-Type", "audio/wav; codecs=audio/pcm; samplerate=16000");
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+            conn.setFixedLengthStreamingMode(wav.length);
+            OutputStream out = conn.getOutputStream();
+            out.write(wav);
+            out.flush();
+            out.close();
+
+            int code = conn.getResponseCode();
+            String respBody = readBody(conn, code);
+            if (code != HttpURLConnection.HTTP_OK) throw httpError(code, respBody, true);
+            try {
+                JSONObject json = new JSONObject(respBody);
+                String status = json.optString("RecognitionStatus", "");
+                String text = json.optString("DisplayText", "").trim();
+                if ("Success".equals(status) && !text.isEmpty()) return text;
+                if (allowEmpty) return "";
+                if ("Success".equals(status) || "NoMatch".equals(status) || "InitialSilenceTimeout".equals(status)
+                        || "BabbleTimeout".equals(status) || "SilenceTimeout".equals(status) || status.isEmpty()) {
+                    throw new ApiException(ERR_EMPTY, "azure speech " + status);
+                }
+                throw new ApiException(ERR_BAD_RESPONSE, "azure speech status " + status + ": " + trimDetail(respBody));
+            } catch (JSONException e) {
+                throw new ApiException(ERR_BAD_RESPONSE, "azure speech json: " + trimDetail(respBody));
+            }
+        } catch (ApiException e) {
+            throw e;
+        } catch (SocketTimeoutException e) {
+            throw new ApiException(ERR_TIMEOUT, "azure speech timeout");
+        } catch (IOException e) {
+            throw new ApiException(ERR_NETWORK, e.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(e.getMessage())));
+        } catch (Throwable t) {
+            throw new ApiException(ERR_UNKNOWN, t.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(t.getMessage())));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String urlEncode(String s) throws ApiException {
+        try {
+            return URLEncoder.encode(s == null ? "" : s, "UTF-8");
+        } catch (Exception e) {
+            throw new ApiException(ERR_UNKNOWN, "url encode: " + e.getMessage());
+        }
+    }
+
+    private static String[] parseCompositeKey(String composite, String format) throws ApiException {
+        String s = composite == null ? "" : composite.trim();
+        int idx = s.indexOf(':');
+        if (idx <= 0 || idx >= s.length() - 1) {
+            throw new ApiException(ERR_NO_KEY, "key format should be " + format);
+        }
+        return new String[]{s.substring(0, idx).trim(), s.substring(idx + 1).trim()};
+    }
+
+    private static String md5Hex(String input) throws ApiException {
+        try {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] digest = md.digest(input.getBytes(UTF8));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) sb.append(String.format(Locale.US, "%02x", b & 0xFF));
+            return sb.toString();
+        } catch (Exception e) {
+            throw new ApiException(ERR_UNKNOWN, "md5 unavailable: " + e.getMessage());
+        }
+    }
+
+    /** 按 UTF-8 字节上限截断（不拆码点），用于 MyMemory 单次 500 字节限制 */
+    private static String truncateUtf8(String s, int maxBytes) {
+        if (s == null) return "";
+        if (s.getBytes(UTF8).length <= maxBytes) return s;
+        StringBuilder sb = new StringBuilder();
+        int used = 0;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            int len = new String(Character.toChars(cp)).getBytes(UTF8).length;
+            if (used + len > maxBytes) break;
+            sb.appendCodePoint(cp);
+            used += len;
+            i += Character.charCount(cp);
+        }
+        return sb.toString();
+    }
+
     // ==================== 连接测试 ====================
 
     /** 测试翻译服务商：翻一句问候语，返回结果（用于设置页「测试连接」） */
@@ -538,7 +974,13 @@ public final class DeepSeekClient {
             }
             return new ApiException(ERR_BAD_AUDIO, code, detail);
         }
-        if (code == 401 || code == 403) return new ApiException(ERR_AUTH, code, detail);
+        if (code == 401 || code == 403) {
+            String lower = body == null ? "" : body.toLowerCase(Locale.US);
+            if (code == 403 && (lower.contains("quota") || lower.contains("out of call volume"))) {
+                return new ApiException(ERR_RATE_LIMIT, code, detail);
+            }
+            return new ApiException(ERR_AUTH, code, detail);
+        }
         if (code == 402) return new ApiException(ERR_BALANCE, code, detail);
         if (code == 429) return new ApiException(ERR_RATE_LIMIT, code, detail);
         if (code == 503) return new ApiException(ERR_BUSY, code, detail);

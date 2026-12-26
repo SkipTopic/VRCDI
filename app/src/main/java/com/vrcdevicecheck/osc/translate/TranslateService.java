@@ -30,6 +30,7 @@ import com.vrcdevicecheck.osc.osc.ChatboxFormatter;
 import com.vrcdevicecheck.osc.osc.OscSender;
 import com.vrcdevicecheck.osc.util.LocaleHelper;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -411,9 +412,11 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         final int port = appSettings.getTargetPort();
         final boolean sound = appSettings.isNotificationSound();
 
+        final int mode = settings.getOutputMode();
         TranslateLog.i("Svc", "doForward start wavBytes=" + wav.length + " target=" + ip + ":" + port
                 + " asr=" + asrProvider.id + " mt=" + mtProvider.id + " mtModel=" + mtModel
-                + " fmt=" + settings.getChatboxFormat() + " quotaUsed=" + settings.getUsedToday()
+                + " mode=" + mode + " multi=" + settings.getMultiLangs()
+                + " quotaUsed=" + settings.getUsedToday()
                 + "/" + settings.getDailyLimit());
         long tStart = SystemClock.uptimeMillis();
         long tAsr = 0;
@@ -434,18 +437,37 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                     typing = true;
                 }
                 TranslateLog.i("Svc", "ASR request start provider=" + asrProvider.id);
-                String src = DeepSeekClient.transcribe(asrProvider, asrBase, asrModel, asrKey, wav);
+                String src = transcribeWithFallback(asrProvider, asrBase, asrModel, asrKey, wav);
                 tAsr = SystemClock.uptimeMillis();
                 TranslateLog.i("Svc", "ASR ok in " + (tAsr - tStart) + "ms, text(" + src.length() + ")=" + src);
-                String trans = DeepSeekClient.translate(mtProvider, mtBase, mtModel, mtKey, src,
-                        settings.getForwardSrc(), settings.getForwardDst(), true);
+
+                List<String> dstLangCodes = new ArrayList<String>();
+                if (mode == TranslateSettings.MODE_MULTILINGUAL) {
+                    dstLangCodes.addAll(settings.getMultiLangs());
+                } else {
+                    dstLangCodes.add(settings.getForwardDst());
+                }
+                List<String> translations = new ArrayList<String>();
+                for (String dstCode : dstLangCodes) {
+                    String t = translateWithFallback(mtProvider, mtBase, mtModel, mtKey, src,
+                            settings.getForwardSrc(), dstCode, true);
+                    translations.add(t);
+                    TranslateLog.i("Svc", "translate ok lang=" + dstCode + " text(" + t.length() + ")=" + t);
+                }
                 tTrans = SystemClock.uptimeMillis();
-                TranslateLog.i("Svc", "translate ok in " + (tTrans - tAsr) + "ms, text(" + trans.length() + ")=" + trans);
-                String formatted = ChatboxFormatter.format(src, trans,
-                        settings.getChatboxFormat() == TranslateSettings.FORMAT_BILINGUAL);
+                TranslateLog.i("Svc", "translate ok in " + (tTrans - tAsr) + "ms, langs=" + dstLangCodes.size());
+
+                String formatted;
+                if (mode == TranslateSettings.MODE_MULTILINGUAL) {
+                    formatted = ChatboxFormatter.formatMultilingual(src, translations);
+                } else {
+                    formatted = ChatboxFormatter.format(src, translations.get(0),
+                            mode == TranslateSettings.MODE_BILINGUAL);
+                }
+                String joined = joinTranslations(translations);
                 TranslateLog.i("Svc", "chatbox formatted len=" + ChatboxFormatter.codePointLength(formatted)
                         + " text=" + formatted.replace("\n", "\\n"));
-                TranslateHistory.add(false, src, trans);
+                TranslateHistory.add(false, src, joined);
 
                 if (ip == null || ip.trim().isEmpty()) {
                     failed = true;
@@ -460,7 +482,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                         error = str(R.string.translate_err_send, r.message == null ? "" : r.message);
                     } else {
                         holdUntilMs = System.currentTimeMillis() + HOLD_MS;
-                        doneText = trans;
+                        doneText = joined;
                     }
                 }
             }
@@ -642,9 +664,9 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
             } else {
                 TranslateLog.i("Svc", "reverse ASR start wavBytes=" + wav.length
                         + " provider=" + asrProvider.id + " mt=" + mtProvider.id);
-                String src = DeepSeekClient.transcribe(asrProvider, asrBase, asrModel, asrKey, wav);
+                String src = transcribeWithFallback(asrProvider, asrBase, asrModel, asrKey, wav);
                 long tAsr = SystemClock.uptimeMillis();
-                String trans = DeepSeekClient.translate(mtProvider, mtBase, mtModel, mtKey, src,
+                String trans = translateWithFallback(mtProvider, mtBase, mtModel, mtKey, src,
                         "auto", settings.getReverseDst(), false);
                 long tTrans = SystemClock.uptimeMillis();
                 TranslateLog.i("Svc", "reverse ok asr=" + (tAsr - tStart) + "ms src=" + src
@@ -659,7 +681,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                         TranslateLog.w("Svc", "reverse->chatbox failed: target ip empty");
                     } else {
                         String formatted = ChatboxFormatter.format(src, trans,
-                                settings.getChatboxFormat() == TranslateSettings.FORMAT_BILINGUAL);
+                                settings.getOutputMode() != TranslateSettings.MODE_TRANSLATION_ONLY);
                         OscSender.Result r = ChatboxArbiter.sendText(this, ip, port, formatted, sound);
                         TranslateLog.i("Svc", "reverse chatbox send ok=" + r.ok + " msg=" + r.message);
                         if (!r.ok) {
@@ -784,6 +806,64 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
     private String mapMicError(int code) {
         return TranslateErrors.micError(this, code);
+    }
+
+    // ---------------- 备用方案（DeepSeek，默认关闭） ----------------
+
+    private boolean canFallbackAsr(TranslateProvider primary) {
+        if (primary == null || !settings.isAsrFallbackEnabled()) return false;
+        if (TranslateProvider.FALLBACK_ASR_ID.equals(primary.id)) return false;
+        TranslateProvider fb = TranslateProvider.findAsr(TranslateProvider.FALLBACK_ASR_ID);
+        return settings.isProviderConfigured(fb);
+    }
+
+    private String transcribeWithFallback(TranslateProvider primary, String base, String model,
+                                          String key, byte[] wav) throws DeepSeekClient.ApiException {
+        try {
+            return DeepSeekClient.transcribe(primary, base, model, key, wav);
+        } catch (DeepSeekClient.ApiException e) {
+            // 空识别（没人说话/没听清）不触发备用，避免白花一次调用
+            if (e.kind == DeepSeekClient.ERR_EMPTY || !canFallbackAsr(primary)) throw e;
+            TranslateProvider fb = TranslateProvider.findAsr(TranslateProvider.FALLBACK_ASR_ID);
+            TranslateLog.w("Svc", "ASR fallback: primary=" + primary.id + " failed kind="
+                    + DeepSeekClient.kindName(e.kind) + " http=" + e.httpCode
+                    + " detail=" + e.detail + " -> " + fb.id);
+            return DeepSeekClient.transcribe(fb, settings.effectiveBaseUrl(fb), settings.effectiveModel(fb),
+                    settings.getKeyFor(fb), wav);
+        }
+    }
+
+    private boolean canFallbackMt(TranslateProvider primary) {
+        if (primary == null || !settings.isMtFallbackEnabled()) return false;
+        if (TranslateProvider.FALLBACK_MT_ID.equals(primary.id)) return false;
+        TranslateProvider fb = TranslateProvider.findMt(TranslateProvider.FALLBACK_MT_ID);
+        return settings.isProviderConfigured(fb);
+    }
+
+    private String translateWithFallback(TranslateProvider primary, String base, String model,
+                                         String key, String src, String srcCode, String dstCode,
+                                         boolean forward) throws DeepSeekClient.ApiException {
+        try {
+            return DeepSeekClient.translate(primary, base, model, key, src, srcCode, dstCode, forward);
+        } catch (DeepSeekClient.ApiException e) {
+            if (!canFallbackMt(primary)) throw e;
+            TranslateProvider fb = TranslateProvider.findMt(TranslateProvider.FALLBACK_MT_ID);
+            TranslateLog.w("Svc", "MT fallback: primary=" + primary.id + " lang=" + dstCode
+                    + " failed kind=" + DeepSeekClient.kindName(e.kind) + " http=" + e.httpCode
+                    + " detail=" + e.detail + " -> " + fb.id);
+            return DeepSeekClient.translate(fb, settings.effectiveBaseUrl(fb), settings.effectiveModel(fb),
+                    settings.getKeyFor(fb), src, srcCode, dstCode, forward);
+        }
+    }
+
+    private static String joinTranslations(List<String> list) {
+        if (list == null || list.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) sb.append(" / ");
+            sb.append(list.get(i));
+        }
+        return sb.toString();
     }
 
     private String mapApiError(DeepSeekClient.ApiException e) {

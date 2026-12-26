@@ -710,7 +710,7 @@
     <string name="translate_base_hint">例如 https://api.example.com/v1</string>
     <string name="translate_test_asr_ok">连接成功（耗时 %1$d ms）</string>
     <string name="translate_test_asr_ok_text">连接成功（耗时 %1$d ms，识别结果：%2$s）</string>
-    <string name="translate_err_provider_incomplete">服务商配置不完整：请填写 API Key；自定义服务商还需要 Base URL 和模型名</string>
+    <string name="translate_err_provider_incomplete">服务商配置不完整：请检查 API Key（部分服务商格式为 区域:Key 或 AppID:密钥）、模型名和 Base URL</string>
     <string name="card_translate">语音翻译</string>
     <string name="translate_card_state_on">翻译已开启（悬浮麦克风运行中）</string>
     <string name="translate_card_state_off">翻译已关闭</string>
@@ -722,4 +722,20 @@
     <string name="translate_card_need_setup">请先在翻译设置里填好 API Key、授予录音与悬浮窗权限</string>
     <string name="translate_card_mic_already">悬浮麦克风已经在运行</string>
     <string name="translate_card_stopped">语音翻译已关闭</string>
+    <string name="translate_format_multilingual">原文 + 多语言（第一行原文，其后依次显示所选语言）</string>
+    <string name="translate_multi_langs_label">多语言模式下要显示的语言（固定顺序：英语 → 日语 → 韩语 → 俄语；第一行始终是原文）</string>
+    <string name="translate_multi_need_one">至少保留一种语言</string>
+    <string name="translate_section_fallback">备用方案（默认关闭）</string>
+    <string name="translate_fallback_note">主服务商（例如免费接口）出现网络、限流或服务异常时，自动改用 DeepSeek 重试。备用固定使用 DeepSeek；需要填写 DeepSeek 的 Key。默认关闭。</string>
+    <string name="translate_fallback_key_hint">DeepSeek 备用 Key（与 DeepSeek 服务商共用，只保存在本机）</string>
+    <string name="translate_fallback_mt">翻译失败时启用 DeepSeek 备用翻译</string>
+    <string name="translate_fallback_asr">语音识别失败时启用 DeepSeek 备用识别</string>
+    <string name="translate_fallback_need_key">备用方案需要 DeepSeek Key，请先填写</string>
+    <string name="translate_key_hint_no_key">免费接口，无需填写 Key</string>
+    <string name="translate_key_hint_mymemory">可选：填邮箱可将免费额度从每天 5000 字符提到 50000 字符（只保存在本机）</string>
+    <string name="translate_key_hint_azure">格式：区域:Key（例如 eastasia:你的Key）；Azure 翻译 F0 每月免费 200 万字符</string>
+    <string name="translate_key_hint_azure_speech">格式：区域:Key（例如 eastasia:你的Key）；Azure 语音 F0 每月免费 5 小时</string>
+    <string name="translate_key_hint_baidu">格式：AppID:密钥；百度翻译标准版每月 5 万字符免费，个人认证后 100 万字符/月</string>
+    <string name="translate_model_hint_azure_speech">识别语言（默认 zh-CN，可填 en-US / ja-JP / ko-KR / ru-RU）</string>
+    <string name="translate_card_detail_multi">识别：%1$s · 翻译：%2$s · 多语言：%3$s</string>
 </resources>

@@ -58,6 +58,61 @@ public class ChatboxFormatterTest {
     }
 
     @Test
+    public void multilingualPutsSourceFirstThenEachLanguageInOrder() {
+        java.util.List<String> trans = new java.util.ArrayList<String>();
+        trans.add("Can you hear me?");
+        trans.add("もしもし、聞こえますか?");
+        trans.add("안녕하세요, 제 말 들리세요?");
+        trans.add("Алло, вы меня слышите?");
+        String out = ChatboxFormatter.formatMultilingual("你能听到我说话吗？", trans);
+        assertEquals("你能听到我说话吗？\nCan you hear me?\nもしもし、聞こえますか?\n안녕하세요, 제 말 들리세요?\nАлло, вы меня слышите?", out);
+        assertTrue(ChatboxFormatter.codePointLength(out) <= ChatboxFormatter.MAX_CHARS);
+    }
+
+    @Test
+    public void multilingualRespectsOnlySelectedLanguages() {
+        java.util.List<String> trans = new java.util.ArrayList<String>();
+        trans.add("Hello");
+        trans.add("こんにちは");
+        String out = ChatboxFormatter.formatMultilingual("你好", trans);
+        assertEquals("你好\nHello\nこんにちは", out);
+    }
+
+    @Test
+    public void multilingualTruncatesFairlyWithinLimitAndKeepsAllLines() {
+        StringBuilder src = new StringBuilder();
+        for (int i = 0; i < 60; i++) src.append('中');
+        java.util.List<String> trans = new java.util.ArrayList<String>();
+        StringBuilder en = new StringBuilder();
+        for (int i = 0; i < 60; i++) en.append("word ");
+        trans.add(en.toString());
+        StringBuilder ja = new StringBuilder();
+        for (int i = 0; i < 80; i++) ja.append('あ');
+        trans.add(ja.toString());
+        trans.add("Строка на русском языке которая тоже очень длинная и не поместится целиком в лимит");
+        String out = ChatboxFormatter.formatMultilingual(src.toString(), trans);
+        assertTrue(ChatboxFormatter.codePointLength(out) <= ChatboxFormatter.MAX_CHARS);
+        String[] lines = out.split("\n", -1);
+        assertEquals(4, lines.length);
+        for (int i = 0; i < lines.length; i++) {
+            assertFalse(lines[i].isEmpty());
+        }
+        assertTrue(lines[1].endsWith("…") || lines[2].endsWith("…") || lines[3].endsWith("…"));
+        assertWellFormed(out);
+    }
+
+    @Test
+    public void multilingualHandlesEmptyAndTooManyLines() {
+        java.util.List<String> empty = new java.util.ArrayList<String>();
+        assertEquals("你好", ChatboxFormatter.formatMultilingual("你好", empty));
+        java.util.List<String> nine = new java.util.ArrayList<String>();
+        for (int i = 0; i < 12; i++) nine.add("x" + i);
+        String out = ChatboxFormatter.formatMultilingual("src", nine);
+        assertEquals(ChatboxFormatter.MAX_LINES, out.split("\n", -1).length);
+        assertTrue(ChatboxFormatter.codePointLength(out) <= ChatboxFormatter.MAX_CHARS);
+    }
+
+    @Test
     public void emojiSurrogatesAreNotSplit() {
         StringBuilder src = new StringBuilder();
         for (int i = 0; i < 20; i++) src.append("😀");

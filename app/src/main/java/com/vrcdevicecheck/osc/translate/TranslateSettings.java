@@ -6,7 +6,10 @@ import android.content.SharedPreferences;
 import com.vrcdevicecheck.osc.R;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -45,6 +48,12 @@ public class TranslateSettings {
     private static final String KEY_LEGACY_API_KEY = "translate_api_key";
     private static final String LEGACY_MIGRATED = "translate_legacy_key_migrated";
 
+    // 输出模式与多语言、备用方案
+    private static final String KEY_OUTPUT_MODE = "translate_output_mode";
+    private static final String KEY_MULTI_LANGS = "translate_multi_langs";
+    private static final String KEY_MT_FALLBACK = "translate_fallback_mt_on";
+    private static final String KEY_ASR_FALLBACK = "translate_fallback_asr_on";
+
     /** 触发方式：点按自动断句 */
     public static final int TRIGGER_AUTO = 0;
     /** 触发方式：按住说话、松手结束 */
@@ -54,6 +63,15 @@ public class TranslateSettings {
     public static final int FORMAT_TRANSLATION_ONLY = 0;
     /** Chatbox 格式：原文 + 译文 */
     public static final int FORMAT_BILINGUAL = 1;
+
+    /** 输出模式：仅译文 */
+    public static final int MODE_TRANSLATION_ONLY = 0;
+    /** 输出模式：原文 + 单目标语言（默认） */
+    public static final int MODE_BILINGUAL = 1;
+    /** 输出模式：原文 + 多语言（第一行原文，其后按固定顺序显示所选语言） */
+    public static final int MODE_MULTILINGUAL = 2;
+    /** 多语言模式可选语言，显示顺序固定为 英语 → 日语 → 韩语 → 俄语 */
+    public static final String[] MULTI_LANG_CODES = {"en", "ja", "ko", "ru"};
 
     public static final int DEFAULT_DAILY_LIMIT = 300;
 
@@ -182,25 +200,46 @@ public class TranslateSettings {
     }
 
     public boolean hasAsrKey() {
-        return !getKeyFor(getAsrProvider()).isEmpty();
+        TranslateProvider p = getAsrProvider();
+        return p.keyOptional || !getKeyFor(p).isEmpty();
     }
 
     public boolean hasMtKey() {
-        return !getKeyFor(getMtProvider()).isEmpty();
+        TranslateProvider p = getMtProvider();
+        return p.keyOptional || !getKeyFor(p).isEmpty();
     }
 
-    /** ASR 与翻译两个服务商的 Key 都填了才算就绪 */
+    /** ASR 与翻译两个服务商都配置完整才算就绪 */
     public boolean hasApiKey() {
         return hasAsrKey() && hasMtKey();
     }
 
-    /** 某个服务商是否已配置完整（有 Key；自定义服务商还要有合法 Base URL 和模型名） */
+    /** 某个服务商是否已配置完整（免 Key 服务商不要求 Key；复合 Key 要符合格式；需要模型的要有模型名；Base URL 必须合法） */
     public boolean isProviderConfigured(TranslateProvider p) {
-        if (p == null || getKeyFor(p).isEmpty()) return false;
+        if (p == null) return false;
+        String key = getKeyFor(p);
+        if (!p.keyOptional) {
+            if (key.isEmpty()) return false;
+            if (needsCompositeKey(p.protocol) && !isValidCompositeKey(key)) return false;
+        }
         if (p.usesModel && effectiveModel(p).isEmpty()) return false;
         String base = effectiveBaseUrl(p);
         if (base.isEmpty()) return false;
         return base.startsWith("http://") || base.startsWith("https://");
+    }
+
+    /** 这些服务商的 Key 需要写成一个字段里的两段：region:key 或 appid:secret */
+    public static boolean needsCompositeKey(int protocol) {
+        return protocol == TranslateProvider.PROTO_AZURE_TRANSLATOR
+                || protocol == TranslateProvider.PROTO_AZURE_SPEECH
+                || protocol == TranslateProvider.PROTO_BAIDU;
+    }
+
+    private static boolean isValidCompositeKey(String key) {
+        int idx = key.indexOf(':');
+        return idx > 0 && idx < key.length() - 1
+                && !key.substring(0, idx).trim().isEmpty()
+                && !key.substring(idx + 1).trim().isEmpty();
     }
 
     public boolean isAsrConfigured() {
@@ -270,14 +309,84 @@ public class TranslateSettings {
 
     // ---------------- 输出与上报 ----------------
 
+    /**
+     * 输出模式：仅译文 / 原文+译文 / 原文+多语言。默认原文+译文（中英双语）。
+     * 旧版本只有 translate_chatbox_format 一个键，未设置新键时按旧键迁移读取。
+     */
+    public int getOutputMode() {
+        int value;
+        if (sp.contains(KEY_OUTPUT_MODE)) {
+            value = sp.getInt(KEY_OUTPUT_MODE, MODE_BILINGUAL);
+        } else {
+            int legacy = sp.getInt(KEY_CHATBOX_FORMAT, FORMAT_BILINGUAL);
+            value = legacy == FORMAT_TRANSLATION_ONLY ? MODE_TRANSLATION_ONLY : MODE_BILINGUAL;
+        }
+        if (value < MODE_TRANSLATION_ONLY || value > MODE_MULTILINGUAL) value = MODE_BILINGUAL;
+        return value;
+    }
+
+    public void setOutputMode(int mode) {
+        if (mode < MODE_TRANSLATION_ONLY || mode > MODE_MULTILINGUAL) mode = MODE_BILINGUAL;
+        sp.edit().putInt(KEY_OUTPUT_MODE, mode).apply();
+    }
+
+    /** 兼容旧调用：多语言模式按“原文+译文”对待 */
     public int getChatboxFormat() {
-        int value = sp.getInt(KEY_CHATBOX_FORMAT, FORMAT_BILINGUAL);
-        return value == FORMAT_TRANSLATION_ONLY ? FORMAT_TRANSLATION_ONLY : FORMAT_BILINGUAL;
+        return getOutputMode() == MODE_TRANSLATION_ONLY ? FORMAT_TRANSLATION_ONLY : FORMAT_BILINGUAL;
     }
 
     public void setChatboxFormat(int format) {
-        sp.edit().putInt(KEY_CHATBOX_FORMAT,
-                format == FORMAT_TRANSLATION_ONLY ? FORMAT_TRANSLATION_ONLY : FORMAT_BILINGUAL).apply();
+        setOutputMode(format == FORMAT_TRANSLATION_ONLY ? MODE_TRANSLATION_ONLY : MODE_BILINGUAL);
+    }
+
+    /** 多语言模式选中的语言（按 en, ja, ko, ru 固定顺序返回；没选过默认全选） */
+    public List<String> getMultiLangs() {
+        String raw = sp.getString(KEY_MULTI_LANGS, "en,ja,ko,ru");
+        List<String> selected = new ArrayList<String>();
+        if (raw != null) {
+            for (String token : raw.split(",")) {
+                String t = token.trim();
+                if (!t.isEmpty() && !selected.contains(t)) selected.add(t);
+            }
+        }
+        List<String> ordered = new ArrayList<String>();
+        for (String code : MULTI_LANG_CODES) {
+            if (selected.contains(code)) ordered.add(code);
+        }
+        if (ordered.isEmpty()) {
+            for (String code : MULTI_LANG_CODES) ordered.add(code);
+        }
+        return ordered;
+    }
+
+    public void setMultiLangs(Collection<String> selected) {
+        StringBuilder sb = new StringBuilder();
+        for (String code : MULTI_LANG_CODES) {
+            if (selected != null && selected.contains(code)) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(code);
+            }
+        }
+        if (sb.length() == 0) sb.append("en");
+        sp.edit().putString(KEY_MULTI_LANGS, sb.toString()).apply();
+    }
+
+    /** 翻译失败时是否启用 DeepSeek 备用（默认关） */
+    public boolean isMtFallbackEnabled() {
+        return sp.getBoolean(KEY_MT_FALLBACK, false);
+    }
+
+    public void setMtFallbackEnabled(boolean value) {
+        sp.edit().putBoolean(KEY_MT_FALLBACK, value).apply();
+    }
+
+    /** 语音识别失败时是否启用 DeepSeek 备用（默认关） */
+    public boolean isAsrFallbackEnabled() {
+        return sp.getBoolean(KEY_ASR_FALLBACK, false);
+    }
+
+    public void setAsrFallbackEnabled(boolean value) {
+        sp.edit().putBoolean(KEY_ASR_FALLBACK, value).apply();
     }
 
     /** 翻译进行时暂停「设备状态 / 歌词」上屏；默认开 */

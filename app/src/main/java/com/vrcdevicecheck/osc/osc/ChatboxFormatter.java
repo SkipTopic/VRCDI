@@ -1,5 +1,8 @@
 package com.vrcdevicecheck.osc.osc;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * VRChat Chatbox 文本格式化与限长（纯逻辑，无 Android 依赖，可跑 JVM 单测）。
  *
@@ -10,6 +13,8 @@ public final class ChatboxFormatter {
 
     /** VRChat Chatbox 单条文本上限（Unicode 码点） */
     public static final int MAX_CHARS = 144;
+    /** VRChat Chatbox 最多行数 */
+    public static final int MAX_LINES = 9;
 
     private ChatboxFormatter() {
     }
@@ -47,6 +52,57 @@ public final class ChatboxFormatter {
         }
         // 译文本身就超长：只发截断后的译文
         return truncateWithEllipsis(trans, MAX_CHARS);
+    }
+
+    /**
+     * 多语言模式：第一行原文，后面每行一种译文（顺序由调用方给定，界面固定为 英→日→韩→俄）。
+     * 总码点数不超过 144、行数不超过 9；放不下时按行均分剩余空间截断并加省略号，
+     * 短行用不完的空间留给后面的行，尽量保证每种所选语言都能显示出来。
+     */
+    public static String formatMultilingual(String source, List<String> translations) {
+        List<String> lines = new ArrayList<String>();
+        String src = collapse(source);
+        if (!src.isEmpty()) lines.add(src);
+        if (translations != null) {
+            for (String t : translations) {
+                String c = collapse(t);
+                if (!c.isEmpty()) lines.add(c);
+            }
+        }
+        if (lines.isEmpty()) return "";
+        if (lines.size() > MAX_LINES) {
+            lines = new ArrayList<String>(lines.subList(0, MAX_LINES));
+        }
+        int n = lines.size();
+        int total = n - 1;
+        boolean fits = true;
+        for (String line : lines) {
+            total += codePointLength(line);
+            if (total > MAX_CHARS) {
+                fits = false;
+                break;
+            }
+        }
+        if (fits) {
+            StringBuilder all = new StringBuilder();
+            for (int i = 0; i < n; i++) {
+                if (i > 0) all.append('\n');
+                all.append(lines.get(i));
+            }
+            return all.toString();
+        }
+        StringBuilder sb = new StringBuilder();
+        int remainingBudget = MAX_CHARS - (n - 1);
+        for (int i = 0; i < n; i++) {
+            int remainingLines = n - i;
+            int allot = Math.max(2, remainingBudget / remainingLines);
+            String line = lines.get(i);
+            String out = codePointLength(line) <= allot ? line : truncateWithEllipsis(line, allot);
+            if (i > 0) sb.append('\n');
+            sb.append(out);
+            remainingBudget -= codePointLength(out);
+        }
+        return sb.toString();
     }
 
     /** 去掉换行、压缩连续空白；Chatbox 里单行更稳，原文/译文统一在这里清洗 */
