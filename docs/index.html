@@ -451,8 +451,8 @@
 
     <div class="channel" id="channel-switch">
       <span class="channel-label" id="channel-label">下载版本</span>
-      <button type="button" class="channel-btn" data-channel="stable">正式版</button>
-      <button type="button" class="channel-btn active" data-channel="beta">测试版</button>
+      <button type="button" class="channel-btn active" data-channel="stable">正式版</button>
+      <button type="button" class="channel-btn" data-channel="beta">测试版</button>
     </div>
 
     <div class="actions">
@@ -712,19 +712,13 @@
     document.querySelectorAll('.channel-btn').forEach(function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-channel') === channel);
     });
-    try { localStorage.setItem('vrcdi_channel', channel); } catch (e) { }
   }
 
   window.vrcdiRefreshChannel = function () { applyChannel(currentChannel); };
 
   (function () {
-    let saved = null;
-    try { saved = localStorage.getItem('vrcdi_channel'); } catch (e) { }
-    if ((saved === 'stable' || saved === 'beta') && CONFIG[saved]) {
-      currentChannel = saved;
-    } else {
-      currentChannel = CONFIG.defaultChannel;
-    }
+    // 每次访问都默认展示正式版；不读取上次选择，避免旧缓存把默认值改回测试版
+    currentChannel = CONFIG.defaultChannel;
     applyChannel(currentChannel);
 
     document.querySelectorAll('.channel-btn').forEach(function (btn) {
