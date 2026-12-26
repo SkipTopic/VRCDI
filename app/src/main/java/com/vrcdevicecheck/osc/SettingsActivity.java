@@ -321,7 +321,7 @@ public class SettingsActivity extends BaseActivity {
         sb.append(getString(R.string.about_api, Build.VERSION.SDK_INT));
         device.setText(sb.toString());
 
-        String versionName = "5.4.0 Canary";
+        String versionName = "6.3.4 Release";
         int versionCode = 0;
         try {
             android.content.pm.PackageInfo info =
@@ -333,7 +333,7 @@ public class SettingsActivity extends BaseActivity {
         }
         version.setText(getString(R.string.about_version_value, versionName, versionCode));
 
-        // 测试版代号（Canary 版本才有，例如 "Salt-Thread"）
+        // 测试版代号（Canary 版本才有，例如 "Mafuyu-Manliness"）
         TextView codenameView = view.findViewById(R.id.text_about_codename);
         if (codenameView != null) {
             String codename = BuildConfig.BUILD_CODENAME;

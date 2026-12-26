@@ -396,7 +396,7 @@ public class UpdateSettingsActivity extends BaseActivity {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             return info.versionName;
         } catch (Throwable t) {
-            return "5.4.0 Canary";
+            return "6.3.4 Release";
         }
     }
 
