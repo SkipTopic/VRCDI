@@ -52,6 +52,7 @@ public class SettingsActivity extends BaseActivity {
                 getString(R.string.settings_tutorial),
                 getString(R.string.settings_update),
                 getString(R.string.settings_about),
+                getString(R.string.settings_translate),
                 getString(R.string.settings_exit)
         };
     }
@@ -118,6 +119,9 @@ public class SettingsActivity extends BaseActivity {
                         break;
                     case 11:
                         showAboutDialog();
+                        break;
+                    case 12:
+                        startActivity(new Intent(SettingsActivity.this, TranslateSettingsActivity.class));
                         break;
                     default:
                         confirmExit();
@@ -267,6 +271,12 @@ public class SettingsActivity extends BaseActivity {
         }
         try {
             stopService(new Intent(this, ReporterService.class));
+        } catch (Throwable ignored) {
+            // 忽略
+        }
+        try {
+            com.vrcdevicecheck.osc.translate.TranslateService.stop(this);
+            stopService(new Intent(this, com.vrcdevicecheck.osc.translate.TranslateService.class));
         } catch (Throwable ignored) {
             // 忽略
         }

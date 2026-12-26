@@ -128,6 +128,14 @@ VRCDI is a small pure-Java Android app: it reads CPU / GPU / RAM / battery and m
 - Reporting runs in a foreground service; the notification lets you stop it in place. The log keeps the last 50 entries in memory only.
 - "Foreground app" detection (requires the system "Usage access" permission).
 
+**Voice translate (DeepSeek)**
+
+- Settings → **Voice translate**: enter your own DeepSeek API key (stored on this device only), grant microphone and overlay permissions, then enable it. A draggable floating mic ball appears on screen.
+- Forward: tap the ball and speak (or hold to talk); speech is segmented on pause → DeepSeek transcribes and translates → sent to VRChat Chatbox in the configured format (translation only / original + translation), truncated to the 144-character limit.
+- Reverse (experimental): tick "Listen to game speaker" in the ball panel. Play game audio through speakers so the phone microphone can pick it up; it is translated into the configured target language and shown in the floating panel (optionally also sent to Chatbox). The phone cannot capture game audio through headphones.
+- While translating, device status / lyrics chatbox posts are paused by default so they do not overwrite translations (toggle in settings). Default daily limit: 300 calls (adjustable).
+- You must provide your own DeepSeek API key. Voice is uploaded to DeepSeek servers and billed to your account. The last 20 translations stay in memory only and are not written to disk.
+
 ---
 
 ## Install and use

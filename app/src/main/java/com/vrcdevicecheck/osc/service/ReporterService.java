@@ -26,9 +26,11 @@ import com.vrcdevicecheck.osc.device.DeviceSnapshot;
 import com.vrcdevicecheck.osc.media.HeartRateManager;
 import com.vrcdevicecheck.osc.media.MusicInfo;
 import com.vrcdevicecheck.osc.media.NowPlayingRepository;
+import com.vrcdevicecheck.osc.osc.ChatboxArbiter;
 import com.vrcdevicecheck.osc.osc.OscEncoder;
 import com.vrcdevicecheck.osc.osc.OscSender;
 import com.vrcdevicecheck.osc.osc.ReportBuilder;
+import com.vrcdevicecheck.osc.translate.TranslateService;
 import com.vrcdevicecheck.osc.priv.PrivilegeController;
 import com.vrcdevicecheck.osc.priv.PrivilegedShell;
 import com.vrcdevicecheck.osc.priv.ShizukuShell;
@@ -532,6 +534,12 @@ public class ReporterService extends Service {
             return;
         }
 
+        // 语音翻译进行中（或刚发完译文 6 秒内）：本轮只采集、记日志，不上 Chatbox，避免把译文顶掉
+        if (TranslateService.isReportSuppressed()) {
+            notifyListeners();
+            return;
+        }
+
         byte[] packet = OscEncoder.chatboxInput(
                 report.text, settings.isSendImmediately(), settings.isNotificationSound());
         OscSender.Result sendResult = sender.send(this,
@@ -539,6 +547,7 @@ public class ReporterService extends Service {
         lastAnySendAt = System.currentTimeMillis();
         if (sendResult.ok) {
             lastSentText = report.text;
+            ChatboxArbiter.noteExternalSend();
             addLog(true, report.text,
                     text(R.string.log_sent, sendResult.bytes,
                             settings.getTargetIp(), settings.getTargetPort()));
@@ -558,6 +567,7 @@ public class ReporterService extends Service {
         boolean musicEnabled = ReportBuilder.hasMusicFields(enabledFields);
         boolean heartRateEnabled = enabledFields.contains(ReportField.HEART_RATE);
         if (!musicEnabled && !heartRateEnabled) return;
+        if (TranslateService.isReportSuppressed()) return;
 
         long now = System.currentTimeMillis();
         long minGap = musicEnabled ? MUSIC_SEND_GAP_MS : HEART_RATE_SEND_GAP_MS;
@@ -587,6 +597,7 @@ public class ReporterService extends Service {
         if (sendResult.ok) {
             lastSentText = report.text;
             latestReport = report;
+            ChatboxArbiter.noteExternalSend();
             notifyListeners();
         }
     }
