@@ -616,7 +616,7 @@
     <string name="translate_testing">테스트 중…</string>
     <string name="translate_test_ok">연결 성공: %1$s(%2$d ms)</string>
     <string name="translate_test_fail">테스트 실패: %1$s</string>
-    <string name="translate_key_local_note">Key는 이 기기에만 저장되며 제3자 서버로 전송되지 않습니다. 음성은 위에서 선택한 서비스의 인식·번역을 위해 전송되지만 녹음 파일은 저장되지 않습니다.</string>
+    <string name="translate_key_local_note">Key는 이 기기에만 저장되며 위에서 선택한 서비스에 요청할 때만 사용됩니다. 음성은 해당 서비스의 인식·번역을 위해 전송되지만 녹음 파일은 저장되지 않습니다.</string>
     <string name="translate_key_saved">Key가 저장되었습니다</string>
     <string name="translate_section_switch">스위치</string>
     <string name="translate_enable_switch">음성 번역 사용(플로팅 마이크 볼 표시)</string>
@@ -710,7 +710,7 @@
     <string name="translate_model_hint">비워 두면 기본 모델 사용: %1$s</string>
     <string name="translate_model_required_hint">모델 이름(필수, 예: whisper-1)</string>
     <string name="translate_base_label">Base URL</string>
-    <string name="translate_base_hint">예: https://api.example.com/v1</string>
+    <string name="translate_base_hint">예: https://api.example.com/v1 (https:// 필수)</string>
     <string name="translate_test_asr_ok">연결 성공(%1$d ms)</string>
     <string name="translate_test_asr_ok_text">연결 성공(%1$d ms, 인식 결과: %2$s)</string>
     <string name="translate_err_provider_incomplete">서비스 설정이 완전하지 않습니다: API Key(일부는 region:Key 또는 AppID:시크릿 형식), 모델 이름, Base URL을 확인하세요</string>

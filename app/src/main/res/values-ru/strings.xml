@@ -603,7 +603,7 @@
     <string name="translate_testing">Проверка…</string>
     <string name="translate_test_ok">Подключение успешно: %1$s (за %2$d мс)</string>
     <string name="translate_test_fail">Ошибка проверки: %1$s</string>
-    <string name="translate_key_local_note">Ключи хранятся только на этом устройстве и не отправляются третьим лицам. Аудио отправляется выбранным выше сервисам для распознавания и перевода; записи не сохраняются.</string>
+    <string name="translate_key_local_note">Ключи хранятся только на этом устройстве и используются только для запросов к выбранным выше сервисам. Аудио отправляется им для распознавания и перевода; записи не сохраняются.</string>
     <string name="translate_key_saved">Ключ сохранён</string>
     <string name="translate_section_switch">Переключатель</string>
     <string name="translate_enable_switch">Включить голосовой перевод (плавающий микрофон)</string>
@@ -697,7 +697,7 @@
     <string name="translate_model_hint">Пусто — модель по умолчанию: %1$s</string>
     <string name="translate_model_required_hint">Имя модели (обязательно, напр. whisper-1)</string>
     <string name="translate_base_label">Base URL</string>
-    <string name="translate_base_hint">напр. https://api.example.com/v1</string>
+    <string name="translate_base_hint">напр. https://api.example.com/v1 (обязательно https://)</string>
     <string name="translate_test_asr_ok">Подключение успешно (за %1$d мс)</string>
     <string name="translate_test_asr_ok_text">Подключение успешно (за %1$d мс, распознано: %2$s)</string>
     <string name="translate_err_provider_incomplete">Настройки сервиса неполные: проверьте API-ключ (для некоторых формат region:Key или AppID:секрет), имя модели и Base URL</string>

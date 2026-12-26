@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- 没有麦克风的设备（如部分电视盒子）仍可安装，只是不能使用语音翻译 -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- 心率手环：标准 BLE 心率服务（0x180D） -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />

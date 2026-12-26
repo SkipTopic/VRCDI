@@ -603,7 +603,7 @@
     <string name="translate_testing">テスト中…</string>
     <string name="translate_test_ok">接続成功：%1$s（%2$d ms）</string>
     <string name="translate_test_fail">テスト失敗：%1$s</string>
-    <string name="translate_key_local_note">Key はこの端末にのみ保存され、第三者サーバーには送信されません。音声は上で選択したサービスの認識と翻訳のために送信されますが、録音ファイルは保存されません。</string>
+    <string name="translate_key_local_note">Key はこの端末にのみ保存され、上で選択したサービスへのリクエストにのみ使われます。音声はそのサービスの認識と翻訳のために送信されますが、録音ファイルは保存されません。</string>
     <string name="translate_key_saved">Key を保存しました</string>
     <string name="translate_section_switch">スイッチ</string>
     <string name="translate_enable_switch">音声翻訳を有効にする（マイクのフローティングボールを表示）</string>
@@ -697,7 +697,7 @@
     <string name="translate_model_hint">空欄なら既定モデル：%1$s</string>
     <string name="translate_model_required_hint">モデル名（必須、例：whisper-1）</string>
     <string name="translate_base_label">Base URL</string>
-    <string name="translate_base_hint">例：https://api.example.com/v1</string>
+    <string name="translate_base_hint">例：https://api.example.com/v1（https:// 必須）</string>
     <string name="translate_test_asr_ok">接続成功（%1$d ms）</string>
     <string name="translate_test_asr_ok_text">接続成功（%1$d ms、認識結果：%2$s）</string>
     <string name="translate_err_provider_incomplete">サービス設定が不完全です：API Key（一部は region:Key や AppID:シークレット形式）、モデル名、Base URL を確認してください</string>
