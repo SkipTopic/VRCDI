@@ -396,6 +396,8 @@
     <string name="update_install_permission_hint">安装包已下载，请允许「安装未知应用」，返回后会自动安装</string>
     <string name="join_us">加入我们</string>
     <string name="join_us_ok">知道了</string>
+    <string name="join_qq_copied">已复制 QQ 群号：%1$s</string>
+    <string name="join_qq_copy_failed">复制失败，请手动记下群号</string>
     <string name="auto_update_prompt_title">自动检查更新</string>
     <string name="auto_update_prompt_message">是否开启自动检查更新？\n开启后每次打开应用都会静默检查新版本，发现更新时才会弹窗提示。</string>
     <string name="auto_update_enable">开启</string>

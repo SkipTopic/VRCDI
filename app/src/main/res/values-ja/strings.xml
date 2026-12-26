@@ -389,6 +389,8 @@
     <string name="update_install_permission_hint">APK をダウンロードしました。「提供元不明のアプリ」を許可してください。戻ると自動でインストールします。</string>
     <string name="join_us">参加する</string>
     <string name="join_us_ok">了解</string>
+    <string name="join_qq_copied">QQ グループ番号をコピーしました：%1$s</string>
+    <string name="join_qq_copy_failed">コピーに失敗しました。番号を手動で控えてください</string>
     <string name="auto_update_prompt_title">自動更新チェック</string>
     <string name="auto_update_prompt_message">自動更新チェックを有効にしますか？\n有効にすると起動のたびに静かに新バージョンを確認し、更新があるときだけダイアログを表示します。</string>
     <string name="auto_update_enable">有効にする</string>

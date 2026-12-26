@@ -396,6 +396,8 @@
     <string name="update_install_permission_hint">APK downloaded. Allow \"Install unknown apps\"; installation starts automatically when you return.</string>
     <string name="join_us">Join us</string>
     <string name="join_us_ok">Got it</string>
+    <string name="join_qq_copied">QQ group number copied: %1$s</string>
+    <string name="join_qq_copy_failed">Copy failed, please note the number down manually</string>
     <string name="auto_update_prompt_title">Automatic update check</string>
     <string name="auto_update_prompt_message">Enable automatic update checks?\nWhen enabled, the app silently checks for new versions on launch and only shows a dialog when an update is available.</string>
     <string name="auto_update_enable">Enable</string>

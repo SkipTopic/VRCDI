@@ -389,6 +389,8 @@
     <string name="update_install_permission_hint">APK скачан. Разрешите «Установка из неизвестных источников»; после возврата установка начнётся автоматически.</string>
     <string name="join_us">Присоединиться</string>
     <string name="join_us_ok">Понятно</string>
+    <string name="join_qq_copied">Номер группы QQ скопирован: %1$s</string>
+    <string name="join_qq_copy_failed">Не удалось скопировать, запишите номер вручную</string>
     <string name="auto_update_prompt_title">Автопроверка обновлений</string>
     <string name="auto_update_prompt_message">Включить автоматическую проверку обновлений?\nПри включении приложение тихо проверяет новые версии при запуске и показывает диалог только при наличии обновления.</string>
     <string name="auto_update_enable">Включить</string>
