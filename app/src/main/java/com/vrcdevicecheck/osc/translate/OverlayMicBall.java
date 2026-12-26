@@ -203,9 +203,11 @@ public class OverlayMicBall {
             params.y = Math.max(0, settings.getOverlayY() < 0 ? dp(180) : settings.getOverlayY());
             wm.addView(root, params);
             shown = true;
+            TranslateLog.i("Overlay", "shown x=" + params.x + " y=" + params.y);
             return true;
         } catch (Throwable t) {
             shown = false;
+            TranslateLog.e("Overlay", "show failed (overlay permission / OEM restriction?)", t);
             return false;
         }
     }

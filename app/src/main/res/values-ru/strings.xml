@@ -678,4 +678,12 @@
     <string name="translate_err_no_speech">Не расслышал. Повторите, пожалуйста.</string>
     <string name="translate_err_mic_busy">Микрофон недоступен (возможно, его использует другое приложение)</string>
     <string name="translate_err_unknown">Ошибка перевода (%1$s)</string>
+    <string name="translate_section_log">Журнал отладки</string>
+    <string name="translate_log_hint">Если что-то не работает, нажмите «Копировать всё» или «Поделиться» и пришлите журнал. Он хранится только на этом устройстве (последние ~500 строк) и не содержит API-ключ и записи.</string>
+    <string name="translate_log_refresh">Обновить</string>
+    <string name="translate_log_copy">Копировать всё</string>
+    <string name="translate_log_share">Поделиться</string>
+    <string name="translate_log_clear">Очистить</string>
+    <string name="translate_log_copied">Журнал скопирован в буфер обмена</string>
+    <string name="translate_log_empty">(журнала пока нет)</string>
 </resources>

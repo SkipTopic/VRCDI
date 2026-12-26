@@ -1,5 +1,8 @@
 package com.vrcdevicecheck.osc;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -29,6 +32,7 @@ import android.widget.Toast;
 import com.vrcdevicecheck.osc.theme.ThemeManager;
 import com.vrcdevicecheck.osc.translate.DeepSeekClient;
 import com.vrcdevicecheck.osc.translate.TranslateErrors;
+import com.vrcdevicecheck.osc.translate.TranslateLog;
 import com.vrcdevicecheck.osc.translate.TranslateService;
 import com.vrcdevicecheck.osc.translate.TranslateSettings;
 
@@ -56,6 +60,7 @@ public class TranslateSettingsActivity extends BaseActivity {
     private TextView testStatus;
     private TextView permStatus;
     private TextView quotaStatus;
+    private TextView logView;
     private Button testButton;
 
     private boolean suppressEnable;
@@ -73,6 +78,8 @@ public class TranslateSettingsActivity extends BaseActivity {
         super.onCreate(savedInstanceState);
         setTitle(R.string.translate_title);
         ts = new TranslateSettings(this);
+        TranslateLog.init(this);
+        TranslateLog.i("UI", "TranslateSettingsActivity opened");
         buildUi();
         refreshPermissions();
         refreshQuota();
@@ -85,6 +92,7 @@ public class TranslateSettingsActivity extends BaseActivity {
         super.onResume();
         refreshPermissions();
         refreshQuota();
+        refreshLogView();
         if (waitingOverlay) {
             waitingOverlay = false;
             if (pendingEnable && hasMicPermission() && canDrawOverlay()) {
@@ -222,6 +230,7 @@ public class TranslateSettingsActivity extends BaseActivity {
                 } else {
                     pendingEnable = false;
                     waitingOverlay = false;
+                    TranslateLog.i("UI", "user toggled voice translate OFF");
                     TranslateService.stop(TranslateSettingsActivity.this);
                     ts.setEnabled(false);
                 }
@@ -404,7 +413,108 @@ public class TranslateSettingsActivity extends BaseActivity {
         help.setText(R.string.translate_help);
         root.addView(help, topMargin(2));
 
+        // ---- 调试日志 ----
+        root.addView(sectionTitle(R.string.translate_section_log), topMargin(18));
+
+        TextView logHint = new TextView(this);
+        logHint.setTextSize(11f);
+        logHint.setLineSpacing(dp(2), 1f);
+        logHint.setTextColor(getColor(R.color.text_secondary));
+        logHint.setText(R.string.translate_log_hint);
+        root.addView(logHint, topMargin(2));
+
+        LinearLayout logRow1 = new LinearLayout(this);
+        logRow1.setOrientation(LinearLayout.HORIZONTAL);
+        Button refreshLog = new Button(this);
+        refreshLog.setText(R.string.translate_log_refresh);
+        refreshLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refreshLogView();
+            }
+        });
+        logRow1.addView(refreshLog, weightWrap(1f));
+
+        Button copyLog = new Button(this);
+        copyLog.setText(R.string.translate_log_copy);
+        copyLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copyLogToClipboard();
+            }
+        });
+        logRow1.addView(copyLog, weightWrap(1f));
+        root.addView(logRow1, topMargin(4));
+
+        LinearLayout logRow2 = new LinearLayout(this);
+        logRow2.setOrientation(LinearLayout.HORIZONTAL);
+        Button shareLog = new Button(this);
+        shareLog.setText(R.string.translate_log_share);
+        shareLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                shareLogText();
+            }
+        });
+        logRow2.addView(shareLog, weightWrap(1f));
+
+        Button clearLog = new Button(this);
+        clearLog.setText(R.string.translate_log_clear);
+        clearLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TranslateLog.clear();
+                refreshLogView();
+            }
+        });
+        logRow2.addView(clearLog, weightWrap(1f));
+        root.addView(logRow2, topMargin(2));
+
+        logView = new TextView(this);
+        logView.setTextSize(10f);
+        logView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        logView.setTextColor(getColor(R.color.text_secondary));
+        logView.setLineSpacing(dp(1), 1f);
+        logView.setTextIsSelectable(true);
+        logView.setPadding(dp(8), dp(8), dp(8), dp(8));
+        android.graphics.drawable.GradientDrawable logBg = new android.graphics.drawable.GradientDrawable();
+        logBg.setColor(0xFFF7F8FA);
+        logBg.setCornerRadius(dp(8));
+        logBg.setStroke(dp(1), 0xFFE2E6EA);
+        logView.setBackground(logBg);
+        root.addView(logView, topMargin(6));
+        refreshLogView();
+
         setContentView(scroll);
+    }
+
+    private void refreshLogView() {
+        if (logView == null) return;
+        String text = TranslateLog.tail(120);
+        logView.setText(text.isEmpty() ? getString(R.string.translate_log_empty) : text);
+    }
+
+    private void copyLogToClipboard() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) return;
+            cm.setPrimaryClip(ClipData.newPlainText("VRCDI translate log", TranslateLog.exportText()));
+            toast(getString(R.string.translate_log_copied));
+        } catch (Throwable t) {
+            toast(getString(R.string.translate_err_unknown, t.getClass().getSimpleName()));
+        }
+    }
+
+    private void shareLogText() {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "VRCDI translate log");
+            send.putExtra(Intent.EXTRA_TEXT, TranslateLog.exportText());
+            startActivity(Intent.createChooser(send, getString(R.string.translate_log_share)));
+        } catch (Throwable t) {
+            toast(getString(R.string.translate_err_unknown, t.getClass().getSimpleName()));
+        }
     }
 
     // ---------------- 启用流程 ----------------
@@ -429,6 +539,8 @@ public class TranslateSettingsActivity extends BaseActivity {
     private void doEnableService() {
         pendingEnable = false;
         ts.setEnabled(true);
+        TranslateLog.i("UI", "doEnableService: starting TranslateService (micPerm=" + hasMicPermission()
+                + " overlayPerm=" + canDrawOverlay() + ")");
         TranslateService.start(this);
         skipSyncOnce = true;
         suppressEnable = true;
@@ -501,6 +613,7 @@ public class TranslateSettingsActivity extends BaseActivity {
         testing = true;
         testButton.setEnabled(false);
         testStatus.setText(R.string.translate_testing);
+        TranslateLog.i("UI", "connection test started");
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -511,13 +624,17 @@ public class TranslateSettingsActivity extends BaseActivity {
                     String translated = DeepSeekClient.testConnection(key);
                     long cost = SystemClock.uptimeMillis() - start;
                     message = getString(R.string.translate_test_ok, translated, cost);
+                    TranslateLog.i("UI", "connection test ok in " + cost + "ms, result=" + translated);
                 } catch (DeepSeekClient.ApiException e) {
                     message = getString(R.string.translate_test_fail, TranslateErrors.apiError(TranslateSettingsActivity.this, e));
                     color = getColor(R.color.err);
+                    TranslateLog.e("UI", "connection test failed kind=" + DeepSeekClient.kindName(e.kind)
+                            + " http=" + e.httpCode + " detail=" + e.detail, e);
                 } catch (Throwable t) {
                     message = getString(R.string.translate_test_fail,
                             getString(R.string.translate_err_unknown, t.getClass().getSimpleName()));
                     color = getColor(R.color.err);
+                    TranslateLog.e("UI", "connection test unexpected error", t);
                 }
                 final String fMessage = message;
                 final int fColor = color;

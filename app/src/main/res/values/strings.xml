@@ -690,4 +690,12 @@
     <string name="translate_err_no_speech">没听清，请再说一次</string>
     <string name="translate_err_mic_busy">麦克风不可用（可能被其他应用占用）</string>
     <string name="translate_err_unknown">翻译失败（%1$s）</string>
+    <string name="translate_section_log">调试日志</string>
+    <string name="translate_log_hint">出问题时点「复制全部」或「分享」，把日志发给我。日志只存在本机（约最近 500 行），不含 API Key，不保存录音。</string>
+    <string name="translate_log_refresh">刷新</string>
+    <string name="translate_log_copy">复制全部</string>
+    <string name="translate_log_share">分享</string>
+    <string name="translate_log_clear">清空</string>
+    <string name="translate_log_copied">日志已复制到剪贴板</string>
+    <string name="translate_log_empty">（暂无日志）</string>
 </resources>

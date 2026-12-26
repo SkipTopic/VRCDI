@@ -678,4 +678,12 @@
     <string name="translate_err_no_speech">聞き取れませんでした。もう一度話してください</string>
     <string name="translate_err_mic_busy">マイクが使用できません（他のアプリが使用中の可能性）</string>
     <string name="translate_err_unknown">翻訳に失敗しました（%1$s）</string>
+    <string name="translate_section_log">デバッグログ</string>
+    <string name="translate_log_hint">問題が起きたら「すべてコピー」か「共有」でログを送ってください。ログはこの端末にのみ保存され（直近約 500 行）、API Key や録音は含まれません。</string>
+    <string name="translate_log_refresh">更新</string>
+    <string name="translate_log_copy">すべてコピー</string>
+    <string name="translate_log_share">共有</string>
+    <string name="translate_log_clear">クリア</string>
+    <string name="translate_log_copied">ログをクリップボードにコピーしました</string>
+    <string name="translate_log_empty">（ログはまだありません）</string>
 </resources>

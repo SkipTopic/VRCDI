@@ -688,4 +688,12 @@
     <string name="translate_err_no_speech">Did not catch that. Please say it again.</string>
     <string name="translate_err_mic_busy">Microphone unavailable (another app may be using it)</string>
     <string name="translate_err_unknown">Translation failed (%1$s)</string>
+    <string name="translate_section_log">Debug log</string>
+    <string name="translate_log_hint">If something goes wrong, tap Copy all or Share and send me the log. It is stored on this device only (last ~500 lines) and never contains your API key or recordings.</string>
+    <string name="translate_log_refresh">Refresh</string>
+    <string name="translate_log_copy">Copy all</string>
+    <string name="translate_log_share">Share</string>
+    <string name="translate_log_clear">Clear</string>
+    <string name="translate_log_copied">Log copied to clipboard</string>
+    <string name="translate_log_empty">(no log yet)</string>
 </resources>

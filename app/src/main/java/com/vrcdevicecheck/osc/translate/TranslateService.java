@@ -1,5 +1,7 @@
 package com.vrcdevicecheck.osc.translate;
 
+import android.app.ActivityManager;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -9,9 +11,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.AudioRecordingConfiguration;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.widget.Toast;
 
 import com.vrcdevicecheck.osc.R;
@@ -22,6 +30,7 @@ import com.vrcdevicecheck.osc.osc.ChatboxFormatter;
 import com.vrcdevicecheck.osc.osc.OscSender;
 import com.vrcdevicecheck.osc.util.LocaleHelper;
 
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -68,6 +77,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
     private MicSession session;
     private boolean forwardFinishPending;
     private boolean destroyed;
+    private PowerManager.WakeLock wakeLock;
 
     // ---------------- 静态查询 ----------------
 
@@ -125,11 +135,16 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         appSettings = new AppSettings(this);
         executor = Executors.newSingleThreadExecutor();
         createChannel();
+        TranslateLog.init(this);
+        TranslateLog.i("Svc", "onCreate sdk=" + Build.VERSION.SDK_INT
+                + " device=" + Build.MANUFACTURER + " " + Build.MODEL
+                + " targetSdk=" + getApplicationInfo().targetSdkVersion);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
+        TranslateLog.i("Svc", "onStartCommand action=" + action + " running=" + running);
         if (ACTION_STOP.equals(action)) {
             stopSelf();
             return START_NOT_STICKY;
@@ -138,10 +153,13 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         if (!running) {
             running = true;
             destroyed = false;
+            acquireWakeLock();
             if (overlay == null) {
                 overlay = new OverlayMicBall(this, settings, this);
             }
             boolean shown = overlay.show();
+            TranslateLog.i("Svc", "overlay.show=" + shown + " canDrawOverlays="
+                    + android.provider.Settings.canDrawOverlays(this));
             if (!shown) {
                 Toast.makeText(this, R.string.translate_err_overlay_permission, Toast.LENGTH_LONG).show();
                 stopSelf();
@@ -154,6 +172,8 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                 if (settings.hasApiKey() && hasMicPermission()) {
                     startReverse();
                 } else {
+                    TranslateLog.w("Svc", "restore reverse failed: hasKey=" + settings.hasApiKey()
+                            + " micPerm=" + hasMicPermission());
                     settings.setReverseOn(false);
                     overlay.setReverseChecked(false);
                 }
@@ -164,6 +184,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
     @Override
     public void onDestroy() {
+        TranslateLog.i("Svc", "onDestroy");
         destroyed = true;
         running = false;
         holdUntilMs = 0L;
@@ -181,6 +202,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
             overlay.hide();
             overlay = null;
         }
+        releaseWakeLock();
         if (instance == this) instance = null;
         stopForeground(true);
         super.onDestroy();
@@ -190,10 +212,16 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
     @Override
     public void onForwardTap() {
+        TranslateLog.i("Svc", "onForwardTap rec=" + forwardRecording + " proc=" + forwardProcessing
+                + " rev=" + reverseActive + " screenOn=" + isScreenInteractive());
         if (!running || destroyed) return;
-        if (forwardProcessing) return;
+        if (forwardProcessing) {
+            TranslateLog.i("Svc", "onForwardTap ignored: still processing previous segment");
+            return;
+        }
         if (forwardRecording) {
             // 再点一次：手动结束当前段
+            TranslateLog.i("Svc", "onForwardTap -> finishNow");
             if (session != null) {
                 session.finishNow();
             } else {
@@ -207,6 +235,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
     @Override
     public void onHoldStart() {
+        TranslateLog.i("Svc", "onHoldStart rec=" + forwardRecording + " proc=" + forwardProcessing);
         if (!running || destroyed) return;
         if (forwardProcessing || forwardRecording) return;
         if (!ensureReady()) return;
@@ -215,6 +244,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
     @Override
     public void onHoldEnd() {
+        TranslateLog.i("Svc", "onHoldEnd rec=" + forwardRecording);
         if (!running || destroyed) return;
         if (!forwardRecording) return;
         if (session != null && session.getMode() == MicSession.MODE_FORWARD_HOLD) {
@@ -226,6 +256,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
     @Override
     public void onHoldCancel() {
+        TranslateLog.i("Svc", "onHoldCancel rec=" + forwardRecording);
         if (!running || destroyed) return;
         if (!forwardRecording) return;
         if (session != null && session.getMode() == MicSession.MODE_FORWARD_HOLD) {
@@ -239,6 +270,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
     @Override
     public void onReverseToggle(final boolean on) {
+        TranslateLog.i("Svc", "onReverseToggle on=" + on);
         if (!running || destroyed) return;
         if (on) {
             if (!ensureReady()) {
@@ -265,6 +297,9 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
     // ---------------- 正向流程 ----------------
 
     private void startForward(final int mode) {
+        TranslateLog.i("Svc", "startForward mode=" + (mode == MicSession.MODE_FORWARD_HOLD ? "HOLD" : "AUTO")
+                + " sens=" + settings.getSensitivity() + " revActive=" + reverseActive);
+        logEnv("startForward");
         forwardRecording = true;
         forwardFinishPending = false;
         // 反向监听和正向共用麦克风：先停掉反向，等正向结束后自动恢复
@@ -307,6 +342,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
     private final MicSession.Listener micListener = new MicSession.Listener() {
         @Override
         public void onSegment(final byte[] wav, final int mode) {
+            TranslateLog.i("Svc", "onSegment received bytes=" + wav.length + " mode=" + mode);
             main.post(new Runnable() {
                 @Override
                 public void run() {
@@ -322,6 +358,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
         @Override
         public void onError(final int code, final int mode) {
+            TranslateLog.w("Svc", "onError code=" + code + " mode=" + mode);
             main.post(new Runnable() {
                 @Override
                 public void run() {
@@ -347,6 +384,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
     private void submitForward(final byte[] wav) {
         if (executor == null || executor.isShutdown()) return;
+        TranslateLog.i("Svc", "submitForward wavBytes=" + wav.length);
         forwardRecording = false;
         forwardFinishPending = false;
         session = null;
@@ -366,6 +404,13 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         final int port = appSettings.getTargetPort();
         final boolean sound = appSettings.isNotificationSound();
 
+        TranslateLog.i("Svc", "doForward start wavBytes=" + wav.length + " target=" + ip + ":" + port
+                + " fmt=" + settings.getChatboxFormat() + " quotaUsed=" + settings.getUsedToday()
+                + "/" + settings.getDailyLimit());
+        long tStart = SystemClock.uptimeMillis();
+        long tAsr = 0;
+        long tTrans = 0;
+
         boolean typing = false;
         boolean failed = false;
         String error = null;
@@ -374,23 +419,34 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
             if (!settings.tryConsumeQuota()) {
                 failed = true;
                 error = str(R.string.translate_err_quota, settings.getDailyLimit());
+                TranslateLog.w("Svc", "quota exceeded, abort forward");
             } else {
                 if (ip != null && !ip.trim().isEmpty()) {
                     ChatboxArbiter.sendTyping(this, ip, port, true);
                     typing = true;
                 }
+                TranslateLog.i("Svc", "ASR request start");
                 String src = DeepSeekClient.transcribe(this, key, wav);
+                tAsr = SystemClock.uptimeMillis();
+                TranslateLog.i("Svc", "ASR ok in " + (tAsr - tStart) + "ms, text(" + src.length() + ")=" + src);
                 String trans = DeepSeekClient.translate(this, key, src,
                         settings.getForwardSrc(), settings.getForwardDst(), true);
+                tTrans = SystemClock.uptimeMillis();
+                TranslateLog.i("Svc", "translate ok in " + (tTrans - tAsr) + "ms, text(" + trans.length() + ")=" + trans);
                 String formatted = ChatboxFormatter.format(src, trans,
                         settings.getChatboxFormat() == TranslateSettings.FORMAT_BILINGUAL);
+                TranslateLog.i("Svc", "chatbox formatted len=" + ChatboxFormatter.codePointLength(formatted)
+                        + " text=" + formatted.replace("\n", "\\n"));
                 TranslateHistory.add(false, src, trans);
 
                 if (ip == null || ip.trim().isEmpty()) {
                     failed = true;
                     error = str(R.string.translate_err_no_target);
+                    TranslateLog.w("Svc", "forward failed: target ip empty");
                 } else {
                     OscSender.Result r = ChatboxArbiter.sendText(this, ip, port, formatted, sound);
+                    TranslateLog.i("Svc", "chatbox send ok=" + r.ok + " bytes=" + r.bytes
+                            + " msg=" + r.message + " total=" + (SystemClock.uptimeMillis() - tStart) + "ms");
                     if (!r.ok) {
                         failed = true;
                         error = str(R.string.translate_err_send, r.message == null ? "" : r.message);
@@ -403,9 +459,12 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         } catch (DeepSeekClient.ApiException e) {
             failed = true;
             error = mapApiError(e);
+            TranslateLog.e("Svc", "forward ApiException kind=" + DeepSeekClient.kindName(e.kind)
+                    + " http=" + e.httpCode + " detail=" + e.detail, e);
         } catch (Throwable t) {
             failed = true;
             error = str(R.string.translate_err_unknown, t.getClass().getSimpleName());
+            TranslateLog.e("Svc", "forward unexpected error", t);
         } finally {
             if (typing && ip != null && !ip.trim().isEmpty()) {
                 ChatboxArbiter.sendTyping(this, ip, port, false);
@@ -483,11 +542,14 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         if (!settings.isReverseOn()) return;
         if (forwardRecording || forwardProcessing) return;
         if (!settings.hasApiKey() || !hasMicPermission()) {
+            TranslateLog.w("Svc", "startReverse aborted: hasKey=" + settings.hasApiKey()
+                    + " micPerm=" + hasMicPermission());
             settings.setReverseOn(false);
             if (overlay != null) overlay.setReverseChecked(false);
             return;
         }
         if (!settings.hasQuota()) {
+            TranslateLog.w("Svc", "startReverse aborted: daily quota reached");
             settings.setReverseOn(false);
             if (overlay != null) overlay.setReverseChecked(false);
             showErrorTemporarily(str(R.string.translate_err_quota, settings.getDailyLimit()));
@@ -497,6 +559,9 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
             session.stop();
             session = null;
         }
+        TranslateLog.i("Svc", "startReverse sens=" + settings.getSensitivity()
+                + " dst=" + settings.getReverseDst() + " toChatbox=" + settings.isReverseToChatbox());
+        logEnv("startReverse");
         MicSession s = new MicSession(this, MicSession.MODE_REVERSE, settings.getSensitivity(), micListener);
         session = s;
         reverseActive = true;
@@ -506,6 +571,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
     }
 
     private void stopReverseSession() {
+        TranslateLog.i("Svc", "stopReverseSession reverseActive=" + reverseActive);
         reverseActive = false;
         if (session != null) {
             session.stop();
@@ -518,8 +584,10 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         if (!settings.isReverseOn()) return;
         if (reversePending.incrementAndGet() > 2) {
             reversePending.decrementAndGet();
+            TranslateLog.w("Svc", "reverse backlog > 2, drop segment");
             return;
         }
+        TranslateLog.i("Svc", "submitReverse wavBytes=" + wav.length + " pending=" + reversePending.get());
         executor.execute(new Runnable() {
             @Override
             public void run() {
@@ -541,14 +609,21 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         String error = null;
         String srcResult = null;
         String transResult = null;
+        long tStart = SystemClock.uptimeMillis();
         try {
             if (!settings.tryConsumeQuota()) {
                 failed = true;
                 error = str(R.string.translate_err_quota, settings.getDailyLimit());
+                TranslateLog.w("Svc", "reverse quota exceeded");
             } else {
+                TranslateLog.i("Svc", "reverse ASR start wavBytes=" + wav.length);
                 String src = DeepSeekClient.transcribe(this, key, wav);
+                long tAsr = SystemClock.uptimeMillis();
                 String trans = DeepSeekClient.translate(this, key, src,
                         "auto", settings.getReverseDst(), false);
+                long tTrans = SystemClock.uptimeMillis();
+                TranslateLog.i("Svc", "reverse ok asr=" + (tAsr - tStart) + "ms src=" + src
+                        + " | trans=" + (tTrans - tAsr) + "ms dst=" + trans);
                 TranslateHistory.add(true, src, trans);
                 srcResult = src;
                 transResult = trans;
@@ -556,10 +631,12 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                     if (ip == null || ip.trim().isEmpty()) {
                         failed = true;
                         error = str(R.string.translate_err_no_target);
+                        TranslateLog.w("Svc", "reverse->chatbox failed: target ip empty");
                     } else {
                         String formatted = ChatboxFormatter.format(src, trans,
                                 settings.getChatboxFormat() == TranslateSettings.FORMAT_BILINGUAL);
                         OscSender.Result r = ChatboxArbiter.sendText(this, ip, port, formatted, sound);
+                        TranslateLog.i("Svc", "reverse chatbox send ok=" + r.ok + " msg=" + r.message);
                         if (!r.ok) {
                             failed = true;
                             error = str(R.string.translate_err_send, r.message == null ? "" : r.message);
@@ -572,15 +649,17 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         } catch (DeepSeekClient.ApiException e) {
             failed = true;
             error = mapApiError(e);
+            TranslateLog.e("Svc", "reverse ApiException kind=" + DeepSeekClient.kindName(e.kind)
+                    + " http=" + e.httpCode + " detail=" + e.detail, e);
         } catch (Throwable t) {
             failed = true;
             error = str(R.string.translate_err_unknown, t.getClass().getSimpleName());
+            TranslateLog.e("Svc", "reverse unexpected error", t);
         }
 
         final boolean fFailed = failed;
         final String fError = error;
         final String fTrans = transResult;
-        final String fSrc = srcResult;
         main.post(new Runnable() {
             @Override
             public void run() {
@@ -601,18 +680,23 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
     private boolean ensureReady() {
         if (!settings.hasApiKey()) {
+            TranslateLog.w("Svc", "ensureReady: no api key");
             showErrorTemporarily(str(R.string.translate_err_no_key));
             return false;
         }
         if (!hasMicPermission()) {
+            TranslateLog.w("Svc", "ensureReady: no RECORD_AUDIO permission");
             showErrorTemporarily(str(R.string.translate_err_no_mic_permission));
             return false;
         }
         if (appSettings.getTargetIp().trim().isEmpty()) {
+            TranslateLog.w("Svc", "ensureReady: target ip empty");
             showErrorTemporarily(str(R.string.translate_err_no_target));
             return false;
         }
         if (!settings.hasQuota()) {
+            TranslateLog.w("Svc", "ensureReady: quota exceeded used=" + settings.getUsedToday()
+                    + " limit=" + settings.getDailyLimit());
             showErrorTemporarily(str(R.string.translate_err_quota, settings.getDailyLimit()));
             return false;
         }
@@ -642,6 +726,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
     private void showErrorTemporarily(final String msg) {
         if (overlay == null) return;
         final String text = msg == null ? str(R.string.translate_err_unknown, "") : msg;
+        TranslateLog.w("Svc", "ERROR shown: " + text);
         renderState(OverlayMicBall.STATE_ERROR, text);
         // 面板收着的时候也要能看见错误原因（Key/权限/目标地址/限流/没听清……）
         try {
@@ -724,12 +809,121 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         try {
             startForeground(NOTIF_ID, buildNotification(),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            TranslateLog.i("Svc", "startForeground ok type=MICROPHONE(128)");
         } catch (Throwable t) {
+            TranslateLog.e("Svc", "startForeground with MICROPHONE type failed, fallback to 2-arg", t);
             try {
                 startForeground(NOTIF_ID, buildNotification());
+                TranslateLog.w("Svc", "startForeground fallback (2-arg) ok — note: background mic access may be limited");
             } catch (Throwable t2) {
+                TranslateLog.e("Svc", "startForeground fallback also failed", t2);
                 stopSelf();
             }
+        }
+    }
+
+    // ---------------- 保活与环境日志 ----------------
+
+    private void acquireWakeLock() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm == null) return;
+            if (wakeLock == null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vrcdi:translate");
+                wakeLock.setReferenceCounted(false);
+            }
+            if (!wakeLock.isHeld()) {
+                wakeLock.acquire();
+                TranslateLog.i("Svc", "PARTIAL_WAKE_LOCK acquired (keep CPU awake while service runs)");
+            }
+        } catch (Throwable t) {
+            TranslateLog.e("Svc", "acquireWakeLock failed", t);
+        }
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) {
+                wakeLock.release();
+                TranslateLog.i("Svc", "PARTIAL_WAKE_LOCK released");
+            }
+        } catch (Throwable ignored) {
+        }
+        wakeLock = null;
+    }
+
+    private boolean isScreenInteractive() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isInteractive();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /** 把当时的手机会话环境打进日志：息屏/锁屏/前后台、音频模式、麦克风静音、其他应用录音、输入设备 */
+    private void logEnv(String where) {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            boolean interactive = pm != null && pm.isInteractive();
+            boolean locked = km != null && km.isKeyguardLocked();
+
+            String importance = "?";
+            try {
+                ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                ActivityManager.RunningAppProcessInfo info = new ActivityManager.RunningAppProcessInfo();
+                ActivityManager.getMyMemoryState(info);
+                importance = String.valueOf(info.importance);
+            } catch (Throwable ignored) {
+            }
+
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            StringBuilder sb = new StringBuilder();
+            sb.append("env[").append(where).append("] screenOn=").append(interactive)
+                    .append(" keyguardLocked=").append(locked)
+                    .append(" importance=").append(importance);
+            if (am != null) {
+                sb.append(" audioMode=").append(am.getMode())
+                        .append(" micMute=").append(am.isMicrophoneMute())
+                        .append(" speaker=").append(am.isSpeakerphoneOn())
+                        .append(" sco=").append(am.isBluetoothScoOn());
+                try {
+                    List<AudioRecordingConfiguration> cfgs = am.getActiveRecordingConfigurations();
+                    sb.append(" activeRecordings=").append(cfgs == null ? 0 : cfgs.size());
+                    if (cfgs != null) {
+                        for (int i = 0; i < cfgs.size(); i++) {
+                            sb.append(" {").append(i).append(":").append(cfgs.get(i))
+                                    .append(silencedFlag(cfgs.get(i))).append("}");
+                        }
+                    }
+                } catch (Throwable t) {
+                    sb.append(" activeRecordings=?");
+                }
+                try {
+                    AudioDeviceInfo[] inputs = am.getDevices(AudioManager.GET_DEVICES_INPUTS);
+                    sb.append(" inputs=");
+                    if (inputs != null) {
+                        for (AudioDeviceInfo d : inputs) {
+                            sb.append(d.getType()).append(":").append(d.getProductName()).append(";");
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            TranslateLog.i("Svc", sb.toString());
+        } catch (Throwable t) {
+            TranslateLog.e("Svc", "logEnv failed", t);
+        }
+    }
+
+    private static String silencedFlag(AudioRecordingConfiguration cfg) {
+        try {
+            java.lang.reflect.Method m = cfg.getClass().getMethod("isClientSilenced");
+            Object v = m.invoke(cfg);
+            return " silenced=" + v;
+        } catch (Throwable t) {
+            return "";
         }
     }
 

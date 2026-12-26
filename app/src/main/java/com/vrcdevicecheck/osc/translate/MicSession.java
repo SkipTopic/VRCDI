@@ -6,22 +6,24 @@ import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
-import android.os.Build;
 import android.os.SystemClock;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayDeque;
+import java.util.Locale;
 
 /**
  * 麦克风采集 + 能量 VAD 断句。
  *
  * 三种模式：
- *  - FORWARD_AUTO：点按开始，检测到人声后等到停顿 silenceMs 自动断句，只产出一段就结束；
+ *  - FORWARD_AUTO：点按开始，检测到人声后等到停顿 silenceMs 自动断句；
+ *                  同时整段缓冲 pcmAll：即使 VAD 被环境噪声干扰没触发，
+ *                  再点一次球（finishNow）或到 9 秒兜底时也会把录到的音频送去识别，而不是直接报「没听清」。
  *  - FORWARD_HOLD：按住说话，松手（finishNow）立即把已录内容封成一段；
  *  - REVERSE：   持续监听（游戏外放），每检测到一段人声就产出一段，然后继续。
  *
  * 所有回调都在采集线程上执行，调用方不要在这里做耗时/界面操作。
- * 这是纯能量 VAD：安静房间和近讲很可靠；嘈杂环境有误触发风险，所以另有「按住说话」保底。
+ * 每个关键步骤与每秒统计都会写入 TranslateLog（含 rms/峰值/阈值/底噪/是否在说话），方便定位现场问题。
  */
 public class MicSession {
 
@@ -47,6 +49,8 @@ public class MicSession {
 
     private static final double[] MIN_RMS = {0.007, 0.013, 0.026};
     private static final double[] NOISE_MULT = {2.0, 2.6, 3.6};
+    /** 自适应底噪封顶：防止外放音乐/环境噪音把门限推得过高导致永远不触发 */
+    private static final double MAX_NOISE_FLOOR = 0.02;
 
     private final Context appContext;
     private final int mode;
@@ -64,6 +68,7 @@ public class MicSession {
         this.mode = mode;
         this.sensitivity = Math.max(0, Math.min(2, sensitivity));
         this.listener = listener;
+        TranslateLog.init(this.appContext);
     }
 
     public int getMode() {
@@ -86,6 +91,7 @@ public class MicSession {
 
     /** 丢弃当前会话（不产出结果），用于取消/切到正向录音 */
     public void stop() {
+        TranslateLog.i("Mic", "stop() requested mode=" + modeName(mode) + " running=" + running);
         running = false;
         cancelRequested = true;
         AudioRecord r = record;
@@ -105,8 +111,11 @@ public class MicSession {
     @SuppressLint("MissingPermission")
     private void captureLoop() {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
+        TranslateLog.i("Mic", "captureLoop start mode=" + modeName(mode) + " sens=" + sensitivity
+                + " sdk=" + android.os.Build.VERSION.SDK_INT);
         if (appContext.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
+            TranslateLog.e("Mic", "RECORD_AUDIO not granted", null);
             deliverError(ERR_PERMISSION);
             return;
         }
@@ -116,32 +125,39 @@ public class MicSession {
             int minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             int bufBytes = Math.max(minBuf, FRAME_SAMPLES * 2 * 6);
-            int source = MediaRecorder.AudioSource.VOICE_RECOGNITION;
+            boolean fallbackSource = false;
             try {
-                rec = new AudioRecord(source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT, bufBytes);
+                rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes);
                 if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
+                    TranslateLog.w("Mic", "VOICE_RECOGNITION state=" + rec.getState() + ", release and try MIC");
                     rec.release();
                     rec = null;
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                TranslateLog.w("Mic", "VOICE_RECOGNITION init failed: " + t);
                 rec = null;
             }
             if (rec == null) {
-                // 个别机型不认 VOICE_RECOGNITION，退到 MIC
+                fallbackSource = true;
                 rec = new AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE,
                         AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes);
             }
             if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
+                TranslateLog.e("Mic", "AudioRecord not initialized, state=" + rec.getState(), null);
                 deliverError(ERR_MIC_INIT);
                 return;
             }
+            TranslateLog.i("Mic", "AudioRecord ready src=" + (fallbackSource ? "MIC(fallback)" : "VOICE_RECOGNITION")
+                    + " sr=" + SAMPLE_RATE + " minBuf=" + minBuf + " bufBytes=" + bufBytes);
             record = rec;
             rec.startRecording();
             if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                TranslateLog.e("Mic", "startRecording failed, state=" + rec.getRecordingState(), null);
                 deliverError(ERR_MIC_INIT);
                 return;
             }
+            TranslateLog.i("Mic", "recording started");
 
             if (mode == MODE_FORWARD_HOLD) {
                 runHoldLoop(rec);
@@ -149,9 +165,13 @@ public class MicSession {
                 runVadLoop(rec);
             }
         } catch (SecurityException e) {
+            TranslateLog.e("Mic", "SecurityException while recording", e);
             deliverError(ERR_PERMISSION);
         } catch (Throwable t) {
-            if (!cancelRequested) deliverError(ERR_MIC_INIT);
+            if (!cancelRequested) {
+                TranslateLog.e("Mic", "captureLoop error", t);
+                deliverError(ERR_MIC_INIT);
+            }
         } finally {
             record = null;
             if (rec != null) {
@@ -165,6 +185,8 @@ public class MicSession {
                 }
             }
             running = false;
+            TranslateLog.i("Mic", "captureLoop finished mode=" + modeName(mode)
+                    + " cancel=" + cancelRequested + " finish=" + finishRequested);
         }
     }
 
@@ -174,6 +196,7 @@ public class MicSession {
         short[] frame = new short[FRAME_SAMPLES];
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
         long startAt = SystemClock.uptimeMillis();
+        TranslateLog.i("Mic", "hold loop start");
         while (running) {
             int n = rec.read(frame, 0, frame.length);
             if (n > 0) {
@@ -181,19 +204,32 @@ public class MicSession {
             }
             long now = SystemClock.uptimeMillis();
             boolean timeUp = now - startAt >= 15000L;
-            if (cancelRequested) return;
+            if (cancelRequested) {
+                TranslateLog.i("Mic", "hold loop cancelled after " + (now - startAt) + "ms");
+                return;
+            }
             if (finishRequested || timeUp) {
                 byte[] raw = pcm.toByteArray();
+                long durMs = raw.length / 2L * 1000L / SAMPLE_RATE;
+                int peak = WavEncoder.peakAbs(raw);
+                TranslateLog.i("Mic", "hold loop finish reason=" + (timeUp ? "timeUp" : "release")
+                        + " durMs=" + durMs + " bytes=" + raw.length + " peak=" + peak);
                 if (raw.length < 400) { // 不足 200ms
+                    TranslateLog.w("Mic", "hold too short (<200ms), report no speech");
                     deliverError(ERR_NO_SPEECH);
                 } else {
                     byte[] wav = WavEncoder.encodeMono16(raw);
-                    if (wav == null) deliverError(ERR_NO_SPEECH);
-                    else deliverSegment(wav);
+                    if (wav == null) {
+                        TranslateLog.w("Mic", "hold encoded null (too quiet, peak=" + peak + ")");
+                        deliverError(ERR_NO_SPEECH);
+                    } else {
+                        deliverSegment(wav);
+                    }
                 }
                 return;
             }
         }
+        TranslateLog.w("Mic", "hold loop exit because running=false");
     }
 
     // ---------------- 自动断句 / 持续监听：能量 VAD ----------------
@@ -202,13 +238,15 @@ public class MicSession {
         final double minRms = MIN_RMS[sensitivity];
         final double noiseMult = NOISE_MULT[sensitivity];
         final int silenceMs = mode == MODE_REVERSE ? 650 : 700;
-        final long maxMs = mode == MODE_REVERSE ? 12000L : 15000L;
-        final int minSamples = mode == MODE_REVERSE ? 8000 : 8000; // 500ms
-        final long autoStartTimeoutMs = 9000L;
+        final long maxMs = mode == MODE_REVERSE ? 12000L : 10000L;
+        final int minSamples = 8000; // 500ms
+        final long autoStartTimeoutMs = 8000L;
 
         short[] frame = new short[FRAME_SAMPLES];
         ArrayDeque<byte[]> preRoll = new ArrayDeque<byte[]>();
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
+        // 正向自动模式：整段一直缓冲，作为「VAD 没触发 / 手动再点一次」的兜底
+        ByteArrayOutputStream pcmAll = mode == MODE_FORWARD_AUTO ? new ByteArrayOutputStream() : null;
 
         double noiseFloor = 0.006;
         boolean inSpeech = false;
@@ -217,6 +255,15 @@ public class MicSession {
         long speechStartAt = 0;
         long lastLoudAt = 0;
         long sessionStartAt = SystemClock.uptimeMillis();
+        long lastStatsAt = sessionStartAt;
+        long framesRead = 0;
+        double maxRmsSeen = 0;
+        int maxPeakSeen = 0;
+        boolean silentWarned = false;
+
+        TranslateLog.i("Mic", "vad loop start mode=" + modeName(mode)
+                + " minRms=" + fmt(minRms) + " noiseMult=" + noiseMult
+                + " silenceMs=" + silenceMs + " maxMs=" + maxMs);
 
         while (running) {
             int n = rec.read(frame, 0, frame.length);
@@ -224,14 +271,43 @@ public class MicSession {
                 if (!running) break;
                 continue;
             }
-            if (cancelRequested) return;
+            if (cancelRequested) {
+                TranslateLog.i("Mic", "vad loop cancelled");
+                return;
+            }
 
+            framesRead++;
             double rms = rms(frame, n);
+            int framePeak = peak(frame, n);
+            if (rms > maxRmsSeen) maxRmsSeen = rms;
+            if (framePeak > maxPeakSeen) maxPeakSeen = framePeak;
             byte[] bytes = frameBytes(frame, n);
             long now = SystemClock.uptimeMillis();
+            if (pcmAll != null) writeFrame(pcmAll, frame, n);
 
-            // 手动「收起」当前段
+            // 手动「再点一次 / 松手」
             if (finishRequested) {
+                if (mode == MODE_FORWARD_AUTO) {
+                    boolean useSpeech = inSpeech && pcm.size() / 2 >= minSamples;
+                    byte[] raw = useSpeech ? pcm.toByteArray()
+                            : (pcmAll != null ? pcmAll.toByteArray() : new byte[0]);
+                    long durMs = raw.length / 2L * 1000L / SAMPLE_RATE;
+                    int peak = WavEncoder.peakAbs(raw);
+                    TranslateLog.i("Mic", "tap-finish useSpeech=" + useSpeech + " durMs=" + durMs
+                            + " peak=" + peak + " pcmBytes=" + pcm.size()
+                            + " pcmAllBytes=" + (pcmAll == null ? 0 : pcmAll.size()));
+                    if (raw.length / 2 >= minSamples) {
+                        byte[] wav = WavEncoder.encodeMono16(raw);
+                        if (wav != null) {
+                            deliverSegment(wav);
+                            return;
+                        }
+                    }
+                    TranslateLog.w("Mic", "tap-finish no usable audio (durMs=" + durMs + " peak=" + peak + ")");
+                    deliverError(ERR_NO_SPEECH);
+                    return;
+                }
+                // 反向模式收到 finish 请求：把当前段收尾（正常不会走到）
                 if (inSpeech) {
                     byte[] raw = pcm.toByteArray();
                     inSpeech = false;
@@ -248,8 +324,52 @@ public class MicSession {
                 return;
             }
 
+            // 每秒一行统计
+            if (now - lastStatsAt >= 1000L) {
+                double startThrNow = Math.max(minRms, Math.min(noiseFloor, MAX_NOISE_FLOOR) * noiseMult);
+                int bufferedMs = (pcmAll != null ? pcmAll.size() : pcm.size()) / 2 * 1000 / SAMPLE_RATE;
+                TranslateLog.i("Mic", "stat " + modeName(mode)
+                        + " t=" + (now - sessionStartAt) + "ms"
+                        + " frames=" + framesRead
+                        + " rms=" + fmt(rms)
+                        + " peak=" + framePeak
+                        + " floor=" + fmt(noiseFloor)
+                        + " thr=" + fmt(startThrNow)
+                        + " keep=" + fmt(keepThreshold)
+                        + " inSpeech=" + inSpeech
+                        + " above=" + aboveCount
+                        + " bufferedMs=" + bufferedMs);
+                lastStatsAt = now;
+                if (!silentWarned && framesRead > 25 && maxRmsSeen < 0.0008 && maxPeakSeen < 30) {
+                    silentWarned = true;
+                    TranslateLog.w("Mic", "input silent for >1s (maxRms=" + fmt(maxRmsSeen)
+                            + " maxPeak=" + maxPeakSeen + ") — mic may be blocked by system or occupied by another app");
+                }
+            }
+
+            // 正向总时长保护：VAD 没结束也把整段发去识别
+            if (pcmAll != null) {
+                long totalMs = pcmAll.size() / 2L * 1000L / SAMPLE_RATE;
+                if (totalMs >= maxMs) {
+                    byte[] raw = pcmAll.toByteArray();
+                    int peak = WavEncoder.peakAbs(raw);
+                    TranslateLog.i("Mic", "auto max duration reached totalMs=" + totalMs
+                            + " inSpeech=" + inSpeech + " peak=" + peak);
+                    if (raw.length / 2 >= minSamples && peak >= 80) {
+                        byte[] wav = WavEncoder.encodeMono16(raw);
+                        if (wav != null) {
+                            deliverSegment(wav);
+                            return;
+                        }
+                    }
+                    deliverError(ERR_NO_SPEECH);
+                    return;
+                }
+            }
+
             if (!inSpeech) {
-                double startThreshold = Math.max(minRms, noiseFloor * noiseMult);
+                double thresholdBase = Math.min(noiseFloor, MAX_NOISE_FLOOR);
+                double startThreshold = Math.max(minRms, thresholdBase * noiseMult);
                 if (rms >= startThreshold) {
                     aboveCount++;
                 } else {
@@ -259,7 +379,6 @@ public class MicSession {
                 while (preRoll.size() > PRE_ROLL_FRAMES) preRoll.removeFirst();
 
                 if (aboveCount >= 2) {
-                    // 进入人声段：把预录缓存拼到句首
                     inSpeech = true;
                     keepThreshold = Math.max(minRms * 0.6, startThreshold * 0.55);
                     pcm.reset();
@@ -268,13 +387,33 @@ public class MicSession {
                     aboveCount = 0;
                     speechStartAt = now;
                     lastLoudAt = now;
+                    TranslateLog.i("Mic", "speech start at t=" + (now - sessionStartAt) + "ms rms=" + fmt(rms)
+                            + " thr=" + fmt(startThreshold) + " floor=" + fmt(noiseFloor)
+                            + " keep=" + fmt(keepThreshold));
                 } else {
-                    // 底噪自适应（只有非人声段更新，且限幅防止被突发噪声拉高）
                     noiseFloor = 0.97 * noiseFloor + 0.03 * Math.min(rms, 0.08);
                     if (noiseFloor < 0.002) noiseFloor = 0.002;
-                    if (noiseFloor > 0.05) noiseFloor = 0.05;
+                    if (noiseFloor > MAX_NOISE_FLOOR) noiseFloor = MAX_NOISE_FLOOR;
 
                     if (mode == MODE_FORWARD_AUTO && now - sessionStartAt >= autoStartTimeoutMs) {
+                        if (pcmAll != null) {
+                            byte[] raw = pcmAll.toByteArray();
+                            int peak = WavEncoder.peakAbs(raw);
+                            long durMs = raw.length / 2L * 1000L / SAMPLE_RATE;
+                            if (raw.length / 2 >= minSamples && peak >= 80) {
+                                TranslateLog.w("Mic", "VAD never triggered in " + durMs + "ms"
+                                        + " (floor=" + fmt(noiseFloor) + " peak=" + peak
+                                        + ") — fallback: submit recorded audio to ASR");
+                                byte[] wav = WavEncoder.encodeMono16(raw);
+                                if (wav != null) {
+                                    deliverSegment(wav);
+                                    return;
+                                }
+                            } else {
+                                TranslateLog.w("Mic", "VAD never triggered and audio is silent (durMs=" + durMs
+                                        + " peak=" + peak + " floor=" + fmt(noiseFloor) + ")");
+                            }
+                        }
                         deliverError(ERR_NO_SPEECH);
                         return;
                     }
@@ -289,11 +428,14 @@ public class MicSession {
             boolean maxEnd = now - speechStartAt >= maxMs;
             if (silenceEnd || maxEnd) {
                 byte[] raw = pcm.toByteArray();
+                long durMs = raw.length / 2L * 1000L / SAMPLE_RATE;
                 pcm.reset();
                 inSpeech = false;
                 aboveCount = 0;
                 preRoll.clear();
                 sessionStartAt = now;
+                TranslateLog.i("Mic", "speech end reason=" + (silenceEnd ? "silence" : "max")
+                        + " durMs=" + durMs + " bytes=" + raw.length);
 
                 if (raw.length / 2 >= minSamples) {
                     byte[] wav = WavEncoder.encodeMono16(raw);
@@ -301,31 +443,53 @@ public class MicSession {
                         deliverSegment(wav);
                         if (mode == MODE_FORWARD_AUTO) return;
                     } else if (mode == MODE_FORWARD_AUTO) {
+                        TranslateLog.w("Mic", "encoded null (too quiet)");
                         deliverError(ERR_NO_SPEECH);
                         return;
                     }
                 } else if (mode == MODE_FORWARD_AUTO) {
-                    // 太短（像咳嗽/关门）：继续等下一句，别急着报错
+                    TranslateLog.i("Mic", "segment too short (<500ms), keep listening");
                 }
             }
         }
+        TranslateLog.i("Mic", "vad loop exit running=" + running + " cancel=" + cancelRequested);
     }
 
     // ---------------- 工具 ----------------
 
     private void deliverSegment(byte[] wav) {
+        TranslateLog.i("Mic", "deliverSegment mode=" + modeName(mode) + " wavBytes=" + wav.length
+                + " durMs=" + (wav.length - 44) / 2L * 1000L / SAMPLE_RATE);
         try {
             listener.onSegment(wav, mode);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            TranslateLog.e("Mic", "listener.onSegment threw", t);
         }
     }
 
     private void deliverError(int code) {
         if (cancelRequested) return;
+        TranslateLog.w("Mic", "deliverError code=" + codeName(code) + " mode=" + modeName(mode));
         try {
             listener.onError(code, mode);
         } catch (Throwable ignored) {
         }
+    }
+
+    private static String modeName(int mode) {
+        if (mode == MODE_FORWARD_AUTO) return "AUTO";
+        if (mode == MODE_FORWARD_HOLD) return "HOLD";
+        return "REVERSE";
+    }
+
+    private static String codeName(int code) {
+        if (code == ERR_PERMISSION) return "PERMISSION";
+        if (code == ERR_MIC_INIT) return "MIC_INIT";
+        return "NO_SPEECH";
+    }
+
+    private static String fmt(double value) {
+        return String.format(Locale.US, "%.4f", value);
     }
 
     private static double rms(short[] frame, int count) {
@@ -336,6 +500,15 @@ public class MicSession {
         }
         if (count <= 0) return 0;
         return Math.sqrt(sum / count);
+    }
+
+    private static int peak(short[] frame, int count) {
+        int peak = 0;
+        for (int i = 0; i < count; i++) {
+            int abs = frame[i] < 0 ? -frame[i] : frame[i];
+            if (abs > peak) peak = abs;
+        }
+        return peak;
     }
 
     private static byte[] frameBytes(short[] frame, int count) {
