@@ -45,8 +45,8 @@ public class MicSession {
     /** 预录 8 帧 = 320ms，保证句首不被切掉 */
     private static final int PRE_ROLL_FRAMES = 8;
 
-    private static final double[] MIN_RMS = {0.010, 0.018, 0.032};
-    private static final double[] NOISE_MULT = {2.2, 3.0, 4.0};
+    private static final double[] MIN_RMS = {0.007, 0.013, 0.026};
+    private static final double[] NOISE_MULT = {2.0, 2.6, 3.6};
 
     private final Context appContext;
     private final int mode;

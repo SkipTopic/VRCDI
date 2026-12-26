@@ -432,6 +432,11 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                                 str(R.string.translate_status_sent, fDone));
                     }
                     if (overlay != null) overlay.renderHistory();
+                    try {
+                        Toast.makeText(TranslateService.this,
+                                str(R.string.translate_status_sent, fDone), Toast.LENGTH_SHORT).show();
+                    } catch (Throwable ignored) {
+                    }
                     afterForwardEnd(false);
                 }
             }
@@ -603,6 +608,10 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
             showErrorTemporarily(str(R.string.translate_err_no_mic_permission));
             return false;
         }
+        if (appSettings.getTargetIp().trim().isEmpty()) {
+            showErrorTemporarily(str(R.string.translate_err_no_target));
+            return false;
+        }
         if (!settings.hasQuota()) {
             showErrorTemporarily(str(R.string.translate_err_quota, settings.getDailyLimit()));
             return false;
@@ -632,7 +641,13 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
 
     private void showErrorTemporarily(final String msg) {
         if (overlay == null) return;
-        renderState(OverlayMicBall.STATE_ERROR, msg == null ? str(R.string.translate_err_unknown, "") : msg);
+        final String text = msg == null ? str(R.string.translate_err_unknown, "") : msg;
+        renderState(OverlayMicBall.STATE_ERROR, text);
+        // 面板收着的时候也要能看见错误原因（Key/权限/目标地址/限流/没听清……）
+        try {
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+        } catch (Throwable ignored) {
+        }
         main.postDelayed(new Runnable() {
             @Override
             public void run() {
