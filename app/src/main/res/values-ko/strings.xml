@@ -739,4 +739,13 @@
     <string name="translate_key_hint_baidu">형식: AppID:시크릿. 바이두 번역 표준판은 월 5만 자 무료, 개인 인증 후 월 100만 자</string>
     <string name="translate_model_hint_azure_speech">인식 언어(기본 zh-CN, en-US / ja-JP / ko-KR / ru-RU 가능)</string>
     <string name="translate_card_detail_multi">인식: %1$s · 번역: %2$s · 다국어: %3$s</string>
+    <string name="settings_card_order">카드 순서</string>
+    <string name="card_order_title">카드 순서</string>
+    <string name="card_order_hint">오른쪽 「≡」를 길게 눌러 위아래로 끌어 카드 순서를 바꿉니다. 「저장」을 누르면 메인 화면에 적용되고 「초기화」는 기본 순서로 되돌립니다.</string>
+    <string name="card_order_reset">초기화</string>
+    <string name="card_order_save">저장</string>
+    <string name="card_order_saved">카드 순서가 저장되었습니다</string>
+    <string name="card_order_reset_done">기본 순서로 되돌렸습니다. 「저장」을 누르면 적용됩니다</string>
+    <string name="card_order_handle_desc">끌어서 순서 변경</string>
+    <string name="card_control">보고 제어</string>
 </resources>

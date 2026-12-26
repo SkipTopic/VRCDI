@@ -726,4 +726,13 @@
     <string name="translate_key_hint_baidu">Формат: AppID:секрет; Baidu Translate Standard — 50 тыс. символов в месяц бесплатно (1 млн после личной верификации)</string>
     <string name="translate_model_hint_azure_speech">Язык распознавания (по умолчанию zh-CN; также en-US / ja-JP / ko-KR / ru-RU)</string>
     <string name="translate_card_detail_multi">ASR: %1$s · Перевод: %2$s · Мультиязычность: %3$s</string>
+    <string name="settings_card_order">Порядок карточек</string>
+    <string name="card_order_title">Порядок карточек</string>
+    <string name="card_order_hint">Удерживайте и перетаскивайте значок 「≡」 справа, чтобы изменить порядок карточек. Нажмите 「Сохранить」, чтобы применить на главном экране; 「Сбросить」 вернёт порядок по умолчанию.</string>
+    <string name="card_order_reset">Сбросить</string>
+    <string name="card_order_save">Сохранить</string>
+    <string name="card_order_saved">Порядок карточек сохранён</string>
+    <string name="card_order_reset_done">Восстановлен порядок по умолчанию. Нажмите 「Сохранить」.</string>
+    <string name="card_order_handle_desc">Перетащите, чтобы изменить порядок</string>
+    <string name="card_control">Управление отправкой</string>
 </resources>

@@ -48,6 +48,7 @@ public class SettingsActivity extends BaseActivity {
                 getString(R.string.settings_app_table),
                 getString(R.string.settings_cpu_map),
                 getString(R.string.settings_theme),
+                getString(R.string.settings_card_order),
                 getString(R.string.settings_language),
                 getString(R.string.settings_tutorial),
                 getString(R.string.settings_update),
@@ -108,19 +109,22 @@ public class SettingsActivity extends BaseActivity {
                         startActivity(new Intent(SettingsActivity.this, ThemeSettingsActivity.class));
                         break;
                     case 8:
-                        showLanguageDialog();
+                        startActivity(new Intent(SettingsActivity.this, CardOrderActivity.class));
                         break;
                     case 9:
+                        showLanguageDialog();
+                        break;
+                    case 10:
                         // 只开教学页，不动「已引导」标记
                         startActivity(WelcomeActivity.intentForGuide(SettingsActivity.this));
                         break;
-                    case 10:
+                    case 11:
                         startActivity(new Intent(SettingsActivity.this, UpdateSettingsActivity.class));
                         break;
-                    case 11:
+                    case 12:
                         showAboutDialog();
                         break;
-                    case 12:
+                    case 13:
                         startActivity(new Intent(SettingsActivity.this, TranslateSettingsActivity.class));
                         break;
                     default:

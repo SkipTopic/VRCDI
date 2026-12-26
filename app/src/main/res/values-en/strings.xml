@@ -736,4 +736,13 @@
     <string name="translate_key_hint_baidu">Format: AppID:secret; Baidu Translate Standard is free for 50K characters/month (1M after personal verification)</string>
     <string name="translate_model_hint_azure_speech">Recognition language (default zh-CN; also en-US / ja-JP / ko-KR / ru-RU)</string>
     <string name="translate_card_detail_multi">ASR: %1$s · Translate: %2$s · Multi: %3$s</string>
+    <string name="settings_card_order">Card order</string>
+    <string name="card_order_title">Card order</string>
+    <string name="card_order_hint">Press and drag the ≡ handle on the right to reorder cards. Tap Save to apply on the main screen; Reset restores the default order.</string>
+    <string name="card_order_reset">Reset</string>
+    <string name="card_order_save">Save</string>
+    <string name="card_order_saved">Card order saved</string>
+    <string name="card_order_reset_done">Default order restored. Tap Save to apply.</string>
+    <string name="card_order_handle_desc">Drag to reorder</string>
+    <string name="card_control">Reporting control</string>
 </resources>

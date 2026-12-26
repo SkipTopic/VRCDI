@@ -738,4 +738,13 @@
     <string name="translate_key_hint_baidu">格式：AppID:密钥；百度翻译标准版每月 5 万字符免费，个人认证后 100 万字符/月</string>
     <string name="translate_model_hint_azure_speech">识别语言（默认 zh-CN，可填 en-US / ja-JP / ko-KR / ru-RU）</string>
     <string name="translate_card_detail_multi">识别：%1$s · 翻译：%2$s · 多语言：%3$s</string>
+    <string name="settings_card_order">卡片排序</string>
+    <string name="card_order_title">卡片排序</string>
+    <string name="card_order_hint">按住右侧「≡」上下拖动调整卡片顺序；点「保存」后主界面立即生效，「还原」恢复默认顺序。</string>
+    <string name="card_order_reset">还原</string>
+    <string name="card_order_save">保存</string>
+    <string name="card_order_saved">卡片顺序已保存</string>
+    <string name="card_order_reset_done">已还原默认顺序，点「保存」生效</string>
+    <string name="card_order_handle_desc">拖动调整顺序</string>
+    <string name="card_control">上报控制</string>
 </resources>

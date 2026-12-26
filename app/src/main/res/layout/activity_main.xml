@@ -5,6 +5,7 @@
     android:fillViewport="true">
 
     <LinearLayout
+        android:id="@+id/main_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -12,6 +13,7 @@
 
         <!-- ============ 连接设置 ============ -->
         <LinearLayout
+            android:id="@+id/card_connection"
             style="@style/Card"
             android:tag="card">
 
@@ -108,6 +110,7 @@
 
         <!-- ============ 其他 OSC 软件接入 ============ -->
         <LinearLayout
+            android:id="@+id/card_relay"
             style="@style/Card"
             android:tag="card">
 
@@ -160,6 +163,7 @@
 
         <!-- ============ 权限通道 ============ -->
         <LinearLayout
+            android:id="@+id/card_privilege"
             style="@style/Card"
             android:tag="card">
 
@@ -212,6 +216,7 @@
 
         <!-- ============ 上报字段 ============ -->
         <LinearLayout
+            android:id="@+id/card_fields"
             style="@style/Card"
             android:tag="card">
 
@@ -249,6 +254,7 @@
 
         <!-- ============ 控制 ============ -->
         <LinearLayout
+            android:id="@+id/card_control"
             style="@style/Card"
             android:tag="card">
 
@@ -294,6 +300,7 @@
 
         <!-- ============ 语音翻译 ============ -->
         <LinearLayout
+            android:id="@+id/card_translate"
             style="@style/Card"
             android:tag="card">
 
@@ -358,6 +365,7 @@
 
         <!-- ============ Chatbox 预览 ============ -->
         <LinearLayout
+            android:id="@+id/card_preview"
             style="@style/Card"
             android:tag="card">
 
@@ -390,6 +398,7 @@
 
         <!-- ============ 日志 ============ -->
         <LinearLayout
+            android:id="@+id/card_log"
             style="@style/Card"
             android:tag="card">
 

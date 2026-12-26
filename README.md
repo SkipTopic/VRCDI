@@ -140,6 +140,7 @@ VRCDI is a small pure-Java Android app: it reads CPU / GPU / RAM / battery and m
 - Reverse (experimental): tick "Listen to game speaker" in the ball panel. Play game audio through speakers so the phone microphone can pick it up; it is translated into the configured target language and shown in the floating panel (optionally also sent to Chatbox). The phone cannot capture game audio through headphones.
 - While translating, device status / lyrics chatbox posts are paused by default so they do not overwrite translations (toggle in settings). Default daily limit: 300 calls across all providers (adjustable).
 - You must provide your own API keys for the selected providers. Voice is uploaded to the selected provider and billed to your account. The last 20 translations stay in memory only and are not written to disk.
+- Settings → **Card order**: drag the ≡ handle on the right of each card up or down to reorder the 8 main-screen cards; Save applies immediately, Reset restores the default order.
 
 ---
 

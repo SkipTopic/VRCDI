@@ -726,4 +726,13 @@
     <string name="translate_key_hint_baidu">形式：AppID:シークレット。百度翻訳スタンダードは毎月 5 万文字無料、個人認証後は毎月 100 万文字</string>
     <string name="translate_model_hint_azure_speech">認識言語（既定 zh-CN。en-US / ja-JP / ko-KR / ru-RU も可）</string>
     <string name="translate_card_detail_multi">認識：%1$s · 翻訳：%2$s · 多言語：%3$s</string>
+    <string name="settings_card_order">カードの並び替え</string>
+    <string name="card_order_title">カードの並び替え</string>
+    <string name="card_order_hint">右側の「≡」を押したまま上下にドラッグしてカードの順序を変更します。「保存」でメイン画面に反映、「リセット」で既定の順序に戻ります。</string>
+    <string name="card_order_reset">リセット</string>
+    <string name="card_order_save">保存</string>
+    <string name="card_order_saved">カードの順序を保存しました</string>
+    <string name="card_order_reset_done">既定の順序に戻しました。「保存」で反映されます</string>
+    <string name="card_order_handle_desc">ドラッグして順序を変更</string>
+    <string name="card_control">送信コントロール</string>
 </resources>

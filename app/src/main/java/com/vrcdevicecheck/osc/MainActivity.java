@@ -20,6 +20,7 @@ import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -69,7 +70,9 @@ import com.vrcdevicecheck.osc.weather.WeatherRepository;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -154,6 +157,7 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
     private TextView textTranslateDetail;
     private Switch switchTranslateEnable;
     private Spinner spinnerTranslateFormat;
+    private String appliedCardOrder;
 
     private DeviceSnapshot localSnapshot;
     private final List<CheckBox> fieldBoxes = new ArrayList<>();
@@ -176,6 +180,7 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         repository = new DeviceInfoRepository(this);
 
         bindViews();
+        applyCardOrder();
         setupIpModeSpinner();
         setupTranslateCard();
         buildFieldGroups();
@@ -331,6 +336,38 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         textTranslateDetail = findViewById(R.id.text_translate_detail);
         switchTranslateEnable = findViewById(R.id.switch_translate_enable);
         spinnerTranslateFormat = findViewById(R.id.spinner_translate_format);
+    }
+
+    /** 按用户保存的顺序重排主界面卡片；顺序没变时不动视图 */
+    private void applyCardOrder() {
+        if (settings == null) return;
+        List<String> order = settings.getCardOrder();
+        StringBuilder sig = new StringBuilder();
+        for (String key : order) {
+            if (sig.length() > 0) sig.append(',');
+            sig.append(key);
+        }
+        if (sig.toString().equals(appliedCardOrder)) return;
+        ViewGroup content = findViewById(R.id.main_content);
+        if (content == null) return;
+        Map<String, Integer> ids = new HashMap<>();
+        ids.put("connection", R.id.card_connection);
+        ids.put("relay", R.id.card_relay);
+        ids.put("privilege", R.id.card_privilege);
+        ids.put("fields", R.id.card_fields);
+        ids.put("control", R.id.card_control);
+        ids.put("translate", R.id.card_translate);
+        ids.put("preview", R.id.card_preview);
+        ids.put("log", R.id.card_log);
+        for (String key : order) {
+            Integer id = ids.get(key);
+            if (id == null) continue;
+            View card = content.findViewById(id);
+            if (card == null || card.getParent() != content) continue;
+            content.removeView(card);
+            content.addView(card);
+        }
+        appliedCardOrder = sig.toString();
     }
 
     /** 主界面「语音翻译」卡片：开关、显示格式、快速打开悬浮麦克风、进入设置 */
@@ -1673,8 +1710,9 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
     @Override
     protected void onResume() {
         super.onResume();
-        // 从设置页回来时可能刚导入了品牌设备表，重新加载一次
+        // 从设置页回来时可能刚导入了品牌设备表或改了卡片顺序，重新加载一次
         repository.reloadModelTable();
+        applyCardOrder();
         applySettingsToViews();
         refreshPrivilegeTexts();
         refreshFromService();
