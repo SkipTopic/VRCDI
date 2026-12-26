@@ -1,7 +1,5 @@
 package com.vrcdevicecheck.osc.translate;
 
-import android.content.Context;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -16,26 +14,24 @@ import java.net.URL;
 import java.nio.charset.Charset;
 import java.util.Locale;
 
-import javax.net.ssl.HttpsURLConnection;
-
 /**
- * DeepSeek API 客户端（纯 HttpURLConnection，不引入第三方网络库，和现有天气/更新模块保持一致）。
+ * 云端 API 客户端（纯 HttpURLConnection，不引入第三方网络库）。
+ * 类名沿用 DeepSeekClient 只为兼容旧引用，实际支持多家服务商，全部是云端接口，不做本地部署。
  *
- * - ASR：     POST https://api.deepseek.com/v1/tools/asr      （multipart/form-data，整段 WAV，非流式）
- * - 翻译：    POST https://api.deepseek.com/chat/completions  （deepseek-flash，必须显式关闭思考模式）
- * - 测试 Key：复用翻译接口翻一句问候语
+ * 协议：
+ *  - PROTO_DEEPSEEK_ASR：POST {base}/tools/asr            multipart file → {text}
+ *  - PROTO_OPENAI_ASR：  POST {base}/audio/transcriptions multipart file + model → {text}
+ *  - PROTO_OPENAI_CHAT： POST {base}/chat/completions     OpenAI 兼容，取 choices[0].message.content
+ *  - PROTO_DEEPL：       POST {base}/v2/translate         DeepL 专有 JSON 协议
  *
  * 所有方法都会阻塞，必须在子线程调用。异常统一抛 ApiException，由上层翻译成界面文案。
  */
 public final class DeepSeekClient {
 
-    public static final String URL_ASR = "https://api.deepseek.com/v1/tools/asr";
-    public static final String URL_CHAT = "https://api.deepseek.com/chat/completions";
-    public static final String MODEL = "deepseek-flash";
-
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 45000;
     private static final Charset UTF8 = Charset.forName("UTF-8");
+    private static final String USER_AGENT = "VRCDI-Android";
 
     // 错误分类（上层按分类给多语言文案）
     public static final int ERR_NO_KEY = 0;
@@ -93,22 +89,51 @@ public final class DeepSeekClient {
     /**
      * 上传一段 WAV，返回识别文本（非空）。
      */
-    public static String transcribe(Context context, String apiKey, byte[] wav) throws ApiException {
+    public static String transcribe(TranslateProvider p, String baseUrl, String model,
+                                    String apiKey, byte[] wav) throws ApiException {
+        return transcribe(p, baseUrl, model, apiKey, wav, false);
+    }
+
+    /**
+     * @param allowEmpty true 时允许返回空文本（用于「测试连接」发静音样本）
+     */
+    public static String transcribe(TranslateProvider p, String baseUrl, String model,
+                                    String apiKey, byte[] wav, boolean allowEmpty) throws ApiException {
         String key = requireKey(apiKey);
         if (wav == null || wav.length <= 44) {
             throw new ApiException(ERR_BAD_AUDIO, "empty wav");
         }
+        if (p == null) p = TranslateProvider.DEFAULT_ASR;
+        String base = normalizeBase(baseUrl);
+        if (base.isEmpty()) {
+            throw new ApiException(ERR_BAD_RESPONSE, "base url missing");
+        }
+
+        boolean deepseek = p.protocol == TranslateProvider.PROTO_DEEPSEEK_ASR;
+        if (!deepseek && (model == null || model.trim().isEmpty())) {
+            throw new ApiException(ERR_BAD_RESPONSE, "model missing");
+        }
+        String url = base + (deepseek ? "/tools/asr" : "/audio/transcriptions");
 
         String boundary = "----VRCDIBoundary" + System.currentTimeMillis();
-        byte[] partHeader = ("--" + boundary + "\r\n"
-                + "Content-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\n"
-                + "Content-Type: audio/wav\r\n\r\n").getBytes(UTF8);
-        byte[] partFooter = ("\r\n--" + boundary + "--\r\n").getBytes(UTF8);
-        long total = (long) partHeader.length + wav.length + partFooter.length;
+        ByteArrayOutputStream multipart = new ByteArrayOutputStream();
+        try {
+            if (!deepseek) {
+                writeTextPart(multipart, boundary, "model", model.trim());
+            }
+            multipart.write(("--" + boundary + "\r\n"
+                    + "Content-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\n"
+                    + "Content-Type: audio/wav\r\n\r\n").getBytes(UTF8));
+            multipart.write(wav);
+            multipart.write(("\r\n--" + boundary + "--\r\n").getBytes(UTF8));
+        } catch (IOException e) {
+            throw new ApiException(ERR_UNKNOWN, "build multipart: " + e.getMessage());
+        }
+        byte[] payload = multipart.toByteArray();
 
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(URL_ASR).openConnection();
+            conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestMethod("POST");
@@ -116,26 +141,25 @@ public final class DeepSeekClient {
             conn.setUseCaches(false);
             conn.setRequestProperty("Authorization", "Bearer " + key);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "VRCDI-Android");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
             conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-            conn.setFixedLengthStreamingMode(total);
+            conn.setFixedLengthStreamingMode(payload.length);
 
             OutputStream out = conn.getOutputStream();
-            out.write(partHeader);
-            out.write(wav);
-            out.write(partFooter);
+            out.write(payload);
             out.flush();
             out.close();
 
             int code = conn.getResponseCode();
             String body = readBody(conn, code);
             if (code != HttpURLConnection.HTTP_OK) {
-                throw httpError(code, body);
+                throw httpError(code, body, true);
             }
             try {
                 JSONObject json = new JSONObject(body);
                 String text = json.optString("text", "").trim();
                 if (text.isEmpty()) {
+                    if (allowEmpty) return "";
                     throw new ApiException(ERR_EMPTY, "empty transcript");
                 }
                 return text;
@@ -155,6 +179,13 @@ public final class DeepSeekClient {
         }
     }
 
+    private static void writeTextPart(ByteArrayOutputStream out, String boundary,
+                                      String name, String value) throws IOException {
+        out.write(("--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"" + name + "\"\r\n\r\n"
+                + value + "\r\n").getBytes(UTF8));
+    }
+
     // ==================== 翻译 ====================
 
     /**
@@ -164,17 +195,38 @@ public final class DeepSeekClient {
      * @param dstCode zh/en/ja/ko/ru
      * @param forward true = 自己说的话（正向，送往 Chatbox）；false = 游戏外放拾音（反向，给自己看）
      */
-    public static String translate(Context context, String apiKey, String text,
+    public static String translate(TranslateProvider p, String baseUrl, String model,
+                                   String apiKey, String text,
                                    String srcCode, String dstCode, boolean forward) throws ApiException {
         String key = requireKey(apiKey);
         if (text == null || text.trim().isEmpty()) {
             throw new ApiException(ERR_EMPTY, "empty input");
         }
+        if (p == null) p = TranslateProvider.DEFAULT_MT;
+        if (p.protocol == TranslateProvider.PROTO_DEEPL) {
+            return translateDeepl(p, baseUrl, key, text, srcCode, dstCode);
+        }
+        return translateChat(p, baseUrl, model, key, text, srcCode, dstCode, forward);
+    }
+
+    private static String translateChat(TranslateProvider p, String baseUrl, String model,
+                                        String key, String text,
+                                        String srcCode, String dstCode, boolean forward) throws ApiException {
+        String base = normalizeBase(baseUrl);
+        if (base.isEmpty()) {
+            throw new ApiException(ERR_BAD_RESPONSE, "base url missing");
+        }
+        String useModel = model == null ? "" : model.trim();
+        if (useModel.isEmpty()) useModel = p.model;
+        if (useModel.isEmpty()) {
+            throw new ApiException(ERR_BAD_RESPONSE, "model missing");
+        }
+        String url = base + "/chat/completions";
         String system = buildSystemPrompt(srcCode, dstCode, forward);
 
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(URL_CHAT).openConnection();
+            conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestMethod("POST");
@@ -183,13 +235,15 @@ public final class DeepSeekClient {
             conn.setRequestProperty("Authorization", "Bearer " + key);
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "VRCDI-Android");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
 
             JSONObject body = new JSONObject();
-            body.put("model", MODEL);
-            JSONObject thinking = new JSONObject();
-            thinking.put("type", "disabled");
-            body.put("thinking", thinking);
+            body.put("model", useModel);
+            if (p.thinkingOff) {
+                JSONObject thinking = new JSONObject();
+                thinking.put("type", "disabled");
+                body.put("thinking", thinking);
+            }
             body.put("stream", false);
             body.put("temperature", 0.2);
 
@@ -214,7 +268,7 @@ public final class DeepSeekClient {
             int code = conn.getResponseCode();
             String respBody = readBody(conn, code);
             if (code != HttpURLConnection.HTTP_OK) {
-                throw httpError(code, respBody);
+                throw httpError(code, respBody, false);
             }
             try {
                 JSONObject json = new JSONObject(respBody);
@@ -247,9 +301,144 @@ public final class DeepSeekClient {
         }
     }
 
-    /** 测试 Key：翻一句问候语，返回英文结果（用于设置页「测试连接」） */
-    public static String testConnection(String apiKey) throws ApiException {
-        return translate(null, apiKey, "你好，能听到我说话吗？", "zh", "en", true);
+    /** DeepL 专有协议（免费 Key 以 :fx 结尾，走 api-free.deepl.com） */
+    private static String translateDeepl(TranslateProvider p, String baseUrl, String key,
+                                         String text, String srcCode, String dstCode) throws ApiException {
+        String base = normalizeBase(baseUrl);
+        if (base.isEmpty()) {
+            base = key.endsWith(":fx") ? "https://api-free.deepl.com" : "https://api.deepl.com";
+        } else if ("https://api.deepl.com".equals(base) && key.endsWith(":fx")) {
+            base = "https://api-free.deepl.com";
+        }
+        String url = base + "/v2/translate";
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Authorization", "DeepL-Auth-Key " + key);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+
+            JSONObject body = new JSONObject();
+            JSONArray texts = new JSONArray();
+            texts.put(text.trim());
+            body.put("text", texts);
+            body.put("target_lang", deeplTarget(dstCode));
+            String srcLang = deeplSource(srcCode);
+            if (!srcLang.isEmpty()) body.put("source_lang", srcLang);
+            byte[] payload = body.toString().getBytes(UTF8);
+            conn.setFixedLengthStreamingMode(payload.length);
+            OutputStream out = conn.getOutputStream();
+            out.write(payload);
+            out.flush();
+            out.close();
+
+            int code = conn.getResponseCode();
+            String respBody = readBody(conn, code);
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw httpError(code, respBody, false);
+            }
+            try {
+                JSONObject json = new JSONObject(respBody);
+                JSONArray translations = json.optJSONArray("translations");
+                if (translations == null || translations.length() == 0) {
+                    throw new ApiException(ERR_BAD_RESPONSE, "no translations");
+                }
+                String translated = translations.getJSONObject(0).optString("text", "");
+                String cleaned = cleanTranslation(translated);
+                if (cleaned.isEmpty()) {
+                    throw new ApiException(ERR_EMPTY, "empty translation");
+                }
+                return cleaned;
+            } catch (JSONException e) {
+                throw new ApiException(ERR_BAD_RESPONSE, "deepl json: " + trimDetail(respBody));
+            }
+        } catch (ApiException e) {
+            throw e;
+        } catch (SocketTimeoutException e) {
+            throw new ApiException(ERR_TIMEOUT, "deepl timeout");
+        } catch (IOException e) {
+            throw new ApiException(ERR_NETWORK, e.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(e.getMessage())));
+        } catch (JSONException e) {
+            throw new ApiException(ERR_UNKNOWN, "build request: " + e.getMessage());
+        } catch (Throwable t) {
+            throw new ApiException(ERR_UNKNOWN, t.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(t.getMessage())));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String deeplTarget(String dstCode) {
+        if ("zh".equals(dstCode)) return "ZH-HANS";
+        if ("en".equals(dstCode)) return "EN-US";
+        if ("ja".equals(dstCode)) return "JA";
+        if ("ko".equals(dstCode)) return "KO";
+        if ("ru".equals(dstCode)) return "RU";
+        return "EN-US";
+    }
+
+    private static String deeplSource(String srcCode) {
+        if (srcCode == null || srcCode.isEmpty() || "auto".equals(srcCode)) return "";
+        if ("zh".equals(srcCode)) return "ZH";
+        if ("en".equals(srcCode)) return "EN";
+        if ("ja".equals(srcCode)) return "JA";
+        if ("ko".equals(srcCode)) return "KO";
+        if ("ru".equals(srcCode)) return "RU";
+        return "";
+    }
+
+    // ==================== 连接测试 ====================
+
+    /** 测试翻译服务商：翻一句问候语，返回结果（用于设置页「测试连接」） */
+    public static String testConnection(TranslateProvider p, String baseUrl, String model, String apiKey) throws ApiException {
+        return translate(p, baseUrl, model, apiKey, "你好，能听到我说话吗？", "zh", "en", true);
+    }
+
+    /**
+     * 测试 ASR 服务商：上传 0.3 秒静音 WAV，只要鉴权通过、接口返回 200 即算成功。
+     * 返回识别文本（静音时通常为空）。
+     */
+    public static String testAsr(TranslateProvider p, String baseUrl, String model, String apiKey) throws ApiException {
+        return transcribe(p, baseUrl, model, apiKey, silenceWav(), true);
+    }
+
+    /** 生成 0.3s 16kHz 单声道 16-bit 静音 WAV（用于 ASR 连接测试） */
+    static byte[] silenceWav() {
+        int sampleRate = 16000;
+        int samples = sampleRate * 3 / 10;
+        int dataLen = samples * 2;
+        byte[] wav = new byte[44 + dataLen];
+        wav[0] = 'R'; wav[1] = 'I'; wav[2] = 'F'; wav[3] = 'F';
+        putIntLE(wav, 4, 36 + dataLen);
+        wav[8] = 'W'; wav[9] = 'A'; wav[10] = 'V'; wav[11] = 'E';
+        wav[12] = 'f'; wav[13] = 'm'; wav[14] = 't'; wav[15] = ' ';
+        putIntLE(wav, 16, 16);
+        putShortLE(wav, 20, 1);
+        putShortLE(wav, 22, 1);
+        putIntLE(wav, 24, sampleRate);
+        putIntLE(wav, 28, sampleRate * 2);
+        putShortLE(wav, 32, 2);
+        putShortLE(wav, 34, 16);
+        wav[36] = 'd'; wav[37] = 'a'; wav[38] = 't'; wav[39] = 'a';
+        putIntLE(wav, 40, dataLen);
+        return wav;
+    }
+
+    private static void putIntLE(byte[] b, int off, int v) {
+        b[off] = (byte) (v & 0xFF);
+        b[off + 1] = (byte) ((v >> 8) & 0xFF);
+        b[off + 2] = (byte) ((v >> 16) & 0xFF);
+        b[off + 3] = (byte) ((v >> 24) & 0xFF);
+    }
+
+    private static void putShortLE(byte[] b, int off, int v) {
+        b[off] = (byte) (v & 0xFF);
+        b[off + 1] = (byte) ((v >> 8) & 0xFF);
     }
 
     // ==================== 提示词与后处理 ====================
@@ -316,6 +505,10 @@ public final class DeepSeekClient {
         return key;
     }
 
+    private static String normalizeBase(String baseUrl) {
+        return TranslateProvider.normalizeBaseUrl(baseUrl);
+    }
+
     private static String readBody(HttpURLConnection conn, int code) throws IOException {
         InputStream in = code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream();
         if (in == null) return "";
@@ -336,10 +529,11 @@ public final class DeepSeekClient {
         }
     }
 
-    private static ApiException httpError(int code, String body) {
+    private static ApiException httpError(int code, String body, boolean asr) {
         String detail = trimDetail(body);
         if (code == 400) {
-            if (body != null && body.toLowerCase(Locale.US).contains("model")) {
+            String lower = body == null ? "" : body.toLowerCase(Locale.US);
+            if (!asr || lower.contains("model")) {
                 return new ApiException(ERR_BAD_RESPONSE, code, detail);
             }
             return new ApiException(ERR_BAD_AUDIO, code, detail);

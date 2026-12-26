@@ -128,13 +128,16 @@ VRCDI is a small pure-Java Android app: it reads CPU / GPU / RAM / battery and m
 - Reporting runs in a foreground service; the notification lets you stop it in place. The log keeps the last 50 entries in memory only.
 - "Foreground app" detection (requires the system "Usage access" permission).
 
-**Voice translate (DeepSeek)**
+**Voice translate (multi-provider)**
 
-- Settings → **Voice translate**: enter your own DeepSeek API key (stored on this device only), grant microphone and overlay permissions, then enable it. A draggable floating mic ball appears on screen.
-- Forward: tap the ball and speak (or hold to talk); speech is segmented on pause → DeepSeek transcribes and translates → sent to VRChat Chatbox in the configured format (translation only / original + translation), truncated to the 144-character limit.
+- Home card **Voice translate**: shows on/off state, the current ASR / translation providers and Chatbox display format (translation only / original + translation); includes a one-tap enable switch, a quick **Open floating mic** button and a link to the full settings.
+- Settings → **Voice translate**: choose the ASR (speech-to-text) and MT (translation) providers **independently from two drop-down lists** and enter their API keys (one key per vendor, stored on this device only). Custom OpenAI-compatible providers can be configured with a base URL and model name. Everything runs through cloud APIs; **no on-device model is deployed**.
+  - ASR: DeepSeek, SiliconFlow (SenseVoiceSmall, free tier), Groq (Whisper), OpenAI, custom (OpenAI-compatible `/audio/transcriptions`).
+  - Translation: DeepSeek, Qwen (Alibaba Cloud Bailian), Zhipu GLM, SiliconFlow, Kimi (Moonshot), Volcengine Ark (Doubao), Groq, OpenAI, Google Gemini, DeepL, custom (OpenAI-compatible `/chat/completions`).
+- Forward: tap the ball and speak (or hold to talk); speech is segmented on pause → chosen ASR transcribes → chosen MT provider translates → sent to VRChat Chatbox in the configured format, truncated to the 144-character limit.
 - Reverse (experimental): tick "Listen to game speaker" in the ball panel. Play game audio through speakers so the phone microphone can pick it up; it is translated into the configured target language and shown in the floating panel (optionally also sent to Chatbox). The phone cannot capture game audio through headphones.
-- While translating, device status / lyrics chatbox posts are paused by default so they do not overwrite translations (toggle in settings). Default daily limit: 300 calls (adjustable).
-- You must provide your own DeepSeek API key. Voice is uploaded to DeepSeek servers and billed to your account. The last 20 translations stay in memory only and are not written to disk.
+- While translating, device status / lyrics chatbox posts are paused by default so they do not overwrite translations (toggle in settings). Default daily limit: 300 calls across all providers (adjustable).
+- You must provide your own API keys for the selected providers. Voice is uploaded to the selected provider and billed to your account. The last 20 translations stay in memory only and are not written to disk.
 
 ---
 

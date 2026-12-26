@@ -33,6 +33,7 @@ import com.vrcdevicecheck.osc.theme.ThemeManager;
 import com.vrcdevicecheck.osc.translate.DeepSeekClient;
 import com.vrcdevicecheck.osc.translate.TranslateErrors;
 import com.vrcdevicecheck.osc.translate.TranslateLog;
+import com.vrcdevicecheck.osc.translate.TranslateProvider;
 import com.vrcdevicecheck.osc.translate.TranslateService;
 import com.vrcdevicecheck.osc.translate.TranslateSettings;
 
@@ -54,20 +55,17 @@ public class TranslateSettingsActivity extends BaseActivity {
     private TranslateSettings ts;
     private LinearLayout formRoot;
     private Switch enableSwitch;
-    private EditText keyInput;
     private EditText limitInput;
-    private CheckBox showKeyCheck;
-    private TextView testStatus;
     private TextView permStatus;
     private TextView quotaStatus;
     private TextView logView;
-    private Button testButton;
+    private ProviderPanel asrPanel;
+    private ProviderPanel mtPanel;
 
     private boolean suppressEnable;
     private boolean pendingEnable;
     private boolean waitingOverlay;
     private boolean skipSyncOnce;
-    private boolean testing;
 
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -144,68 +142,17 @@ public class TranslateSettingsActivity extends BaseActivity {
         intro.setText(R.string.translate_intro);
         root.addView(intro);
 
-        // ---- API Key ----
-        root.addView(sectionTitle(R.string.translate_section_key), topMargin(14));
-
-        keyInput = new EditText(this);
-        keyInput.setSingleLine(true);
-        keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        keyInput.setTextSize(13f);
-        keyInput.setHint(R.string.translate_key_hint);
-        keyInput.setText(ts.getApiKey());
-        root.addView(keyInput, matchWrap());
-
-        showKeyCheck = new CheckBox(this);
-        showKeyCheck.setText(R.string.translate_show_key);
-        showKeyCheck.setTextSize(13f);
-        showKeyCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                int sel = keyInput.getSelectionEnd();
-                keyInput.setInputType(isChecked
-                        ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                        : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-                if (sel >= 0) keyInput.setSelection(Math.min(sel, keyInput.getText().length()));
-            }
-        });
-        root.addView(showKeyCheck);
-
-        LinearLayout keyRow = new LinearLayout(this);
-        keyRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button saveKeyButton = new Button(this);
-        saveKeyButton.setText(R.string.common_save);
-        saveKeyButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                saveKey();
-                toast(getString(R.string.translate_key_saved));
-            }
-        });
-        keyRow.addView(saveKeyButton, weightWrap(1f));
-
-        testButton = new Button(this);
-        testButton.setText(R.string.translate_test);
-        testButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                runConnectionTest();
-            }
-        });
-        keyRow.addView(testButton, weightWrap(1f));
-        root.addView(keyRow, topMargin(6));
-
-        testStatus = new TextView(this);
-        testStatus.setTextSize(12f);
-        testStatus.setLineSpacing(dp(2), 1f);
-        testStatus.setTextColor(getColor(R.color.text_secondary));
-        root.addView(testStatus, topMargin(4));
+        // ---- 语音转文字服务商 ----
+        asrPanel = buildProviderPanel(root, true, R.string.translate_section_asr);
+        // ---- 翻译服务商 ----
+        mtPanel = buildProviderPanel(root, false, R.string.translate_section_mt);
 
         TextView keyNote = new TextView(this);
         keyNote.setTextSize(11f);
         keyNote.setTextColor(getColor(R.color.text_secondary));
         keyNote.setLineSpacing(dp(2), 1f);
         keyNote.setText(R.string.translate_key_local_note);
-        root.addView(keyNote, topMargin(2));
+        root.addView(keyNote, topMargin(8));
 
         // ---- 总开关 ----
         root.addView(sectionTitle(R.string.translate_section_switch), topMargin(16));
@@ -219,9 +166,14 @@ public class TranslateSettingsActivity extends BaseActivity {
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                 if (suppressEnable) return;
                 if (isChecked) {
-                    saveKey();
-                    if (!ts.hasApiKey()) {
+                    saveAllPanels();
+                    if (!ts.hasAsrKey() || !ts.hasMtKey()) {
                         toast(getString(R.string.translate_enable_need_key));
+                        resetEnableSwitch();
+                        return;
+                    }
+                    if (!ts.isAsrConfigured() || !ts.isMtConfigured()) {
+                        toast(getString(R.string.translate_err_provider_incomplete));
                         resetEnableSwitch();
                         return;
                     }
@@ -594,26 +546,259 @@ public class TranslateSettingsActivity extends BaseActivity {
                 canDrawOverlay() ? ok : no));
     }
 
-    // ---------------- Key / 测试 ----------------
+    // ---------------- 服务商面板（ASR / 翻译各一个） ----------------
 
-    private void saveKey() {
-        String value = keyInput.getText() == null ? "" : keyInput.getText().toString().trim();
-        ts.setApiKey(value);
-        keyInput.setText(value);
+    private final class ProviderPanel {
+        final boolean asr;
+        final TranslateProvider[] providers;
+        Spinner spinner;
+        EditText keyInput;
+        EditText modelInput;
+        EditText baseInput;
+        TextView modelLabel;
+        TextView baseLabel;
+        TextView testStatus;
+        CheckBox showKey;
+        Button saveButton;
+        Button testButton;
+        String currentId;
+        boolean testing;
+        boolean suppress;
+
+        ProviderPanel(boolean asr, TranslateProvider[] providers, String currentId) {
+            this.asr = asr;
+            this.providers = providers;
+            this.currentId = currentId;
+        }
+
+        TranslateProvider current() {
+            return asr ? TranslateProvider.findAsr(currentId) : TranslateProvider.findMt(currentId);
+        }
     }
 
-    private void runConnectionTest() {
-        if (testing) return;
-        saveKey();
-        final String key = ts.getApiKey();
+    private ProviderPanel buildProviderPanel(LinearLayout root, final boolean asr, int titleRes) {
+        root.addView(sectionTitle(titleRes), topMargin(16));
+
+        TranslateProvider[] providers = asr ? TranslateProvider.ASR : TranslateProvider.MT;
+        String currentId = asr ? ts.getAsrProviderId() : ts.getMtProviderId();
+        final ProviderPanel panel = new ProviderPanel(asr, providers, currentId);
+
+        // 服务商下拉
+        TextView providerLabel = new TextView(this);
+        providerLabel.setTextSize(12f);
+        providerLabel.setTextColor(getColor(R.color.text_primary));
+        providerLabel.setText(R.string.translate_provider_label);
+        root.addView(providerLabel, topMargin(4));
+
+        panel.spinner = new Spinner(this);
+        String[] labels = new String[providers.length];
+        int selected = 0;
+        for (int i = 0; i < providers.length; i++) {
+            labels[i] = providers[i].label;
+            if (providers[i].id.equals(currentId)) selected = i;
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        panel.spinner.setAdapter(adapter);
+        panel.spinner.setSelection(selected, false);
+        root.addView(panel.spinner, matchWrap());
+
+        // Key
+        panel.keyInput = new EditText(this);
+        panel.keyInput.setSingleLine(true);
+        panel.keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        panel.keyInput.setTextSize(13f);
+        panel.keyInput.setHint(R.string.translate_key_hint);
+        root.addView(panel.keyInput, topMargin(6));
+
+        panel.showKey = new CheckBox(this);
+        panel.showKey.setText(R.string.translate_show_key);
+        panel.showKey.setTextSize(13f);
+        panel.showKey.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                int sel = panel.keyInput.getSelectionEnd();
+                panel.keyInput.setInputType(isChecked
+                        ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                        : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                if (sel >= 0) panel.keyInput.setSelection(Math.min(sel, panel.keyInput.getText().length()));
+            }
+        });
+        root.addView(panel.showKey);
+
+        // 模型（不需要模型的服务商隐藏）
+        panel.modelLabel = new TextView(this);
+        panel.modelLabel.setTextSize(12f);
+        panel.modelLabel.setTextColor(getColor(R.color.text_primary));
+        panel.modelLabel.setText(R.string.translate_model_label);
+        root.addView(panel.modelLabel, topMargin(4));
+
+        panel.modelInput = new EditText(this);
+        panel.modelInput.setSingleLine(true);
+        panel.modelInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        panel.modelInput.setTextSize(13f);
+        root.addView(panel.modelInput, matchWrap());
+
+        // Base URL（只有自定义服务商显示）
+        panel.baseLabel = new TextView(this);
+        panel.baseLabel.setTextSize(12f);
+        panel.baseLabel.setTextColor(getColor(R.color.text_primary));
+        panel.baseLabel.setText(R.string.translate_base_label);
+        root.addView(panel.baseLabel, topMargin(4));
+
+        panel.baseInput = new EditText(this);
+        panel.baseInput.setSingleLine(true);
+        panel.baseInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        panel.baseInput.setTextSize(13f);
+        panel.baseInput.setHint(R.string.translate_base_hint);
+        root.addView(panel.baseInput, matchWrap());
+
+        // 保存 / 测试
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        panel.saveButton = new Button(this);
+        panel.saveButton.setText(R.string.common_save);
+        panel.saveButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TranslateProvider p = panel.current();
+                persistPanel(panel);
+                syncSharedKeyField(panel, p.keyId, textOf(panel.keyInput));
+                panel.testStatus.setTextColor(getColor(R.color.text_secondary));
+                panel.testStatus.setText(R.string.translate_key_saved);
+                toast(getString(R.string.translate_key_saved));
+            }
+        });
+        btnRow.addView(panel.saveButton, weightWrap(1f));
+
+        panel.testButton = new Button(this);
+        panel.testButton.setText(R.string.translate_test);
+        panel.testButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runConnectionTest(panel);
+            }
+        });
+        btnRow.addView(panel.testButton, weightWrap(1f));
+        root.addView(btnRow, topMargin(6));
+
+        panel.testStatus = new TextView(this);
+        panel.testStatus.setTextSize(12f);
+        panel.testStatus.setLineSpacing(dp(2), 1f);
+        panel.testStatus.setTextColor(getColor(R.color.text_secondary));
+        root.addView(panel.testStatus, topMargin(4));
+
+        // 切换服务商：先保存旧服务商，再载入新服务商
+        final int initialPos = selected;
+        panel.spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            private int lastPos = initialPos;
+
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position == lastPos) return;
+                lastPos = position;
+                if (position < 0 || position >= panel.providers.length) return;
+                persistPanel(panel);
+                panel.currentId = panel.providers[position].id;
+                if (asr) ts.setAsrProviderId(panel.currentId);
+                else ts.setMtProviderId(panel.currentId);
+                TranslateLog.i("UI", "provider switched role=" + (asr ? "asr" : "mt")
+                        + " -> " + panel.currentId);
+                loadPanel(panel);
+                panel.testStatus.setText("");
+                TranslateService.onSettingsChanged();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
+        loadPanel(panel);
+        return panel;
+    }
+
+    private void loadPanel(ProviderPanel panel) {
+        TranslateProvider p = panel.current();
+        panel.suppress = true;
+        panel.keyInput.setText(ts.getKey(p.keyId));
+        panel.keyInput.setHint(getString(R.string.translate_key_hint_for, p.label));
+        panel.modelInput.setText(ts.getModelOverride(p.id));
+        if (p.model.isEmpty()) {
+            panel.modelInput.setHint(R.string.translate_model_required_hint);
+        } else {
+            panel.modelInput.setHint(getString(R.string.translate_model_hint, p.model));
+        }
+        panel.modelLabel.setVisibility(p.usesModel ? View.VISIBLE : View.GONE);
+        panel.modelInput.setVisibility(p.usesModel ? View.VISIBLE : View.GONE);
+        panel.baseLabel.setVisibility(p.custom ? View.VISIBLE : View.GONE);
+        panel.baseInput.setVisibility(p.custom ? View.VISIBLE : View.GONE);
+        panel.baseInput.setText(p.custom ? ts.getBaseUrlOverride(p.id) : "");
+        panel.suppress = false;
+    }
+
+    private void persistPanel(ProviderPanel panel) {
+        if (panel == null) return;
+        TranslateProvider p = panel.current();
+        String key = textOf(panel.keyInput);
+        ts.setKey(p.keyId, key);
+        panel.keyInput.setText(key);
+        if (p.usesModel) ts.setModelOverride(p.id, textOf(panel.modelInput));
+        if (p.custom) ts.setBaseUrlOverride(p.id, textOf(panel.baseInput));
+    }
+
+    /** 同一家厂商共用一个 Key：保存后把另一个面板里同厂商的 Key 输入框也同步掉 */
+    private void syncSharedKeyField(ProviderPanel source, String keyId, String value) {
+        ProviderPanel other = source == asrPanel ? mtPanel : asrPanel;
+        if (other == null) return;
+        if (keyId.equals(other.current().keyId)) {
+            other.suppress = true;
+            other.keyInput.setText(value);
+            other.suppress = false;
+        }
+    }
+
+    private void saveAllPanels() {
+        persistPanel(asrPanel);
+        persistPanel(mtPanel);
+    }
+
+    private static String textOf(EditText input) {
+        if (input == null || input.getText() == null) return "";
+        return input.getText().toString().trim();
+    }
+
+    @Override
+    protected void onPause() {
+        saveAllPanels();
+        super.onPause();
+    }
+
+    private void runConnectionTest(final ProviderPanel panel) {
+        if (panel.testing) return;
+        persistPanel(panel);
+        syncSharedKeyField(panel, panel.current().keyId, textOf(panel.keyInput));
+        final TranslateProvider p = panel.current();
+        final String key = ts.getKeyFor(p);
+        final String base = ts.effectiveBaseUrl(p);
+        final String model = ts.effectiveModel(p);
         if (key.isEmpty()) {
-            testStatus.setText(R.string.translate_err_no_key);
+            panel.testStatus.setTextColor(getColor(R.color.err));
+            panel.testStatus.setText(R.string.translate_err_no_key);
             return;
         }
-        testing = true;
-        testButton.setEnabled(false);
-        testStatus.setText(R.string.translate_testing);
-        TranslateLog.i("UI", "connection test started");
+        if (!ts.isProviderConfigured(p)) {
+            panel.testStatus.setTextColor(getColor(R.color.err));
+            panel.testStatus.setText(R.string.translate_err_provider_incomplete);
+            return;
+        }
+        panel.testing = true;
+        panel.testButton.setEnabled(false);
+        panel.testStatus.setTextColor(getColor(R.color.text_secondary));
+        panel.testStatus.setText(R.string.translate_testing);
+        TranslateLog.i("UI", "connection test started role=" + (panel.asr ? "asr" : "mt")
+                + " provider=" + p.id + " base=" + base + " model=" + model);
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -621,20 +806,30 @@ public class TranslateSettingsActivity extends BaseActivity {
                 String message;
                 int color = getColor(R.color.ok);
                 try {
-                    String translated = DeepSeekClient.testConnection(key);
-                    long cost = SystemClock.uptimeMillis() - start;
-                    message = getString(R.string.translate_test_ok, translated, cost);
-                    TranslateLog.i("UI", "connection test ok in " + cost + "ms, result=" + translated);
+                    long cost;
+                    if (panel.asr) {
+                        String heard = DeepSeekClient.testAsr(p, base, model, key);
+                        cost = SystemClock.uptimeMillis() - start;
+                        message = heard.isEmpty()
+                                ? getString(R.string.translate_test_asr_ok, cost)
+                                : getString(R.string.translate_test_asr_ok_text, cost, heard);
+                    } else {
+                        String translated = DeepSeekClient.testConnection(p, base, model, key);
+                        cost = SystemClock.uptimeMillis() - start;
+                        message = getString(R.string.translate_test_ok, translated, cost);
+                    }
+                    TranslateLog.i("UI", "connection test ok role=" + (panel.asr ? "asr" : "mt")
+                            + " provider=" + p.id + " in " + cost + "ms result=" + message);
                 } catch (DeepSeekClient.ApiException e) {
                     message = getString(R.string.translate_test_fail, TranslateErrors.apiError(TranslateSettingsActivity.this, e));
                     color = getColor(R.color.err);
-                    TranslateLog.e("UI", "connection test failed kind=" + DeepSeekClient.kindName(e.kind)
+                    TranslateLog.e("UI", "connection test failed provider=" + p.id + " kind=" + DeepSeekClient.kindName(e.kind)
                             + " http=" + e.httpCode + " detail=" + e.detail, e);
                 } catch (Throwable t) {
                     message = getString(R.string.translate_test_fail,
                             getString(R.string.translate_err_unknown, t.getClass().getSimpleName()));
                     color = getColor(R.color.err);
-                    TranslateLog.e("UI", "connection test unexpected error", t);
+                    TranslateLog.e("UI", "connection test unexpected error provider=" + p.id, t);
                 }
                 final String fMessage = message;
                 final int fColor = color;
@@ -642,10 +837,10 @@ public class TranslateSettingsActivity extends BaseActivity {
                     @Override
                     public void run() {
                         if (isFinishing() || isDestroyed()) return;
-                        testing = false;
-                        testButton.setEnabled(true);
-                        testStatus.setTextColor(fColor);
-                        testStatus.setText(fMessage);
+                        panel.testing = false;
+                        panel.testButton.setEnabled(true);
+                        panel.testStatus.setTextColor(fColor);
+                        panel.testStatus.setText(fMessage);
                     }
                 });
             }

@@ -292,6 +292,70 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- ============ 语音翻译 ============ -->
+        <LinearLayout
+            style="@style/Card"
+            android:tag="card">
+
+            <TextView
+                style="@style/CardTitle"
+                android:text="@string/card_translate" />
+
+            <TextView
+                android:id="@+id/text_translate_state"
+                style="@style/Body"
+                android:text="@string/translate_card_state_off" />
+
+            <TextView
+                android:id="@+id/text_translate_detail"
+                style="@style/Hint"
+                android:text="" />
+
+            <Switch
+                android:id="@+id/switch_translate_enable"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/translate_card_enable"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/translate_card_format_label"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <Spinner
+                android:id="@+id/spinner_translate_format"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_translate_mic"
+                    style="@style/Button"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="@string/translate_card_open_mic" />
+
+                <Button
+                    android:id="@+id/btn_translate_settings"
+                    style="@style/Button"
+                    android:layout_width="0dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="@string/translate_card_settings" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- ============ Chatbox 预览 ============ -->
         <LinearLayout
             style="@style/Card"

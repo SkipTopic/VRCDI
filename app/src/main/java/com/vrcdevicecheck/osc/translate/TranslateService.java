@@ -399,12 +399,20 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
     }
 
     private void doForward(byte[] wav) {
-        final String key = settings.getApiKey();
+        final TranslateProvider asrProvider = settings.getAsrProvider();
+        final TranslateProvider mtProvider = settings.getMtProvider();
+        final String asrBase = settings.effectiveBaseUrl(asrProvider);
+        final String asrModel = settings.effectiveModel(asrProvider);
+        final String asrKey = settings.getKeyFor(asrProvider);
+        final String mtBase = settings.effectiveBaseUrl(mtProvider);
+        final String mtModel = settings.effectiveModel(mtProvider);
+        final String mtKey = settings.getKeyFor(mtProvider);
         final String ip = appSettings.getTargetIp();
         final int port = appSettings.getTargetPort();
         final boolean sound = appSettings.isNotificationSound();
 
         TranslateLog.i("Svc", "doForward start wavBytes=" + wav.length + " target=" + ip + ":" + port
+                + " asr=" + asrProvider.id + " mt=" + mtProvider.id + " mtModel=" + mtModel
                 + " fmt=" + settings.getChatboxFormat() + " quotaUsed=" + settings.getUsedToday()
                 + "/" + settings.getDailyLimit());
         long tStart = SystemClock.uptimeMillis();
@@ -425,11 +433,11 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                     ChatboxArbiter.sendTyping(this, ip, port, true);
                     typing = true;
                 }
-                TranslateLog.i("Svc", "ASR request start");
-                String src = DeepSeekClient.transcribe(this, key, wav);
+                TranslateLog.i("Svc", "ASR request start provider=" + asrProvider.id);
+                String src = DeepSeekClient.transcribe(asrProvider, asrBase, asrModel, asrKey, wav);
                 tAsr = SystemClock.uptimeMillis();
                 TranslateLog.i("Svc", "ASR ok in " + (tAsr - tStart) + "ms, text(" + src.length() + ")=" + src);
-                String trans = DeepSeekClient.translate(this, key, src,
+                String trans = DeepSeekClient.translate(mtProvider, mtBase, mtModel, mtKey, src,
                         settings.getForwardSrc(), settings.getForwardDst(), true);
                 tTrans = SystemClock.uptimeMillis();
                 TranslateLog.i("Svc", "translate ok in " + (tTrans - tAsr) + "ms, text(" + trans.length() + ")=" + trans);
@@ -541,11 +549,20 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         if (destroyed || !running || reverseActive) return;
         if (!settings.isReverseOn()) return;
         if (forwardRecording || forwardProcessing) return;
-        if (!settings.hasApiKey() || !hasMicPermission()) {
-            TranslateLog.w("Svc", "startReverse aborted: hasKey=" + settings.hasApiKey()
+        if (!settings.hasAsrKey() || !settings.hasMtKey() || !hasMicPermission()) {
+            TranslateLog.w("Svc", "startReverse aborted: hasAsrKey=" + settings.hasAsrKey()
+                    + " hasMtKey=" + settings.hasMtKey()
                     + " micPerm=" + hasMicPermission());
             settings.setReverseOn(false);
             if (overlay != null) overlay.setReverseChecked(false);
+            return;
+        }
+        if (!settings.isAsrConfigured() || !settings.isMtConfigured()) {
+            TranslateLog.w("Svc", "startReverse aborted: provider config incomplete asr="
+                    + settings.getAsrProviderId() + " mt=" + settings.getMtProviderId());
+            settings.setReverseOn(false);
+            if (overlay != null) overlay.setReverseChecked(false);
+            showErrorTemporarily(str(R.string.translate_err_provider_incomplete));
             return;
         }
         if (!settings.hasQuota()) {
@@ -601,7 +618,14 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
     }
 
     private void doReverse(byte[] wav) {
-        final String key = settings.getApiKey();
+        final TranslateProvider asrProvider = settings.getAsrProvider();
+        final TranslateProvider mtProvider = settings.getMtProvider();
+        final String asrBase = settings.effectiveBaseUrl(asrProvider);
+        final String asrModel = settings.effectiveModel(asrProvider);
+        final String asrKey = settings.getKeyFor(asrProvider);
+        final String mtBase = settings.effectiveBaseUrl(mtProvider);
+        final String mtModel = settings.effectiveModel(mtProvider);
+        final String mtKey = settings.getKeyFor(mtProvider);
         final String ip = appSettings.getTargetIp();
         final int port = appSettings.getTargetPort();
         final boolean sound = appSettings.isNotificationSound();
@@ -616,10 +640,11 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                 error = str(R.string.translate_err_quota, settings.getDailyLimit());
                 TranslateLog.w("Svc", "reverse quota exceeded");
             } else {
-                TranslateLog.i("Svc", "reverse ASR start wavBytes=" + wav.length);
-                String src = DeepSeekClient.transcribe(this, key, wav);
+                TranslateLog.i("Svc", "reverse ASR start wavBytes=" + wav.length
+                        + " provider=" + asrProvider.id + " mt=" + mtProvider.id);
+                String src = DeepSeekClient.transcribe(asrProvider, asrBase, asrModel, asrKey, wav);
                 long tAsr = SystemClock.uptimeMillis();
-                String trans = DeepSeekClient.translate(this, key, src,
+                String trans = DeepSeekClient.translate(mtProvider, mtBase, mtModel, mtKey, src,
                         "auto", settings.getReverseDst(), false);
                 long tTrans = SystemClock.uptimeMillis();
                 TranslateLog.i("Svc", "reverse ok asr=" + (tAsr - tStart) + "ms src=" + src
@@ -679,9 +704,16 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
     // ---------------- 状态与错误 ----------------
 
     private boolean ensureReady() {
-        if (!settings.hasApiKey()) {
-            TranslateLog.w("Svc", "ensureReady: no api key");
+        if (!settings.hasAsrKey() || !settings.hasMtKey()) {
+            TranslateLog.w("Svc", "ensureReady: missing api key asr=" + settings.hasAsrKey()
+                    + " mt=" + settings.hasMtKey());
             showErrorTemporarily(str(R.string.translate_err_no_key));
+            return false;
+        }
+        if (!settings.isAsrConfigured() || !settings.isMtConfigured()) {
+            TranslateLog.w("Svc", "ensureReady: provider config incomplete asr=" + settings.getAsrProviderId()
+                    + " mt=" + settings.getMtProviderId());
+            showErrorTemporarily(str(R.string.translate_err_provider_incomplete));
             return false;
         }
         if (!hasMicPermission()) {

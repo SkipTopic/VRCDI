@@ -28,6 +28,7 @@ import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -55,6 +56,10 @@ import com.vrcdevicecheck.osc.priv.ShellResult;
 import com.vrcdevicecheck.osc.priv.ShizukuShell;
 import com.vrcdevicecheck.osc.service.ReporterService;
 import com.vrcdevicecheck.osc.theme.ThemeManager;
+import com.vrcdevicecheck.osc.translate.TranslateLog;
+import com.vrcdevicecheck.osc.translate.TranslateProvider;
+import com.vrcdevicecheck.osc.translate.TranslateService;
+import com.vrcdevicecheck.osc.translate.TranslateSettings;
 import com.vrcdevicecheck.osc.util.AboutLinks;
 import com.vrcdevicecheck.osc.util.LocaleHelper;
 import com.vrcdevicecheck.osc.update.UpdateChecker;
@@ -144,6 +149,11 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
     private TextView textWeatherHint;
     private TextView textMusicHint;
     private TextView textHeartRateHint;
+    private TranslateSettings translateSettings;
+    private TextView textTranslateState;
+    private TextView textTranslateDetail;
+    private Switch switchTranslateEnable;
+    private Spinner spinnerTranslateFormat;
 
     private DeviceSnapshot localSnapshot;
     private final List<CheckBox> fieldBoxes = new ArrayList<>();
@@ -162,10 +172,12 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         setContentView(R.layout.activity_main);
 
         settings = new AppSettings(this);
+        translateSettings = new TranslateSettings(this);
         repository = new DeviceInfoRepository(this);
 
         bindViews();
         setupIpModeSpinner();
+        setupTranslateCard();
         buildFieldGroups();
         applySettingsToViews();
         attachWatchers();
@@ -315,6 +327,143 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         textRelayTarget = findViewById(R.id.text_relay_target);
         textRelayLocalIp = findViewById(R.id.text_relay_local_ip);
         textRelayStatus = findViewById(R.id.text_relay_status);
+        textTranslateState = findViewById(R.id.text_translate_state);
+        textTranslateDetail = findViewById(R.id.text_translate_detail);
+        switchTranslateEnable = findViewById(R.id.switch_translate_enable);
+        spinnerTranslateFormat = findViewById(R.id.spinner_translate_format);
+    }
+
+    /** 主界面「语音翻译」卡片：开关、显示格式、快速打开悬浮麦克风、进入设置 */
+    private void setupTranslateCard() {
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item,
+                new String[]{getString(R.string.translate_format_translation),
+                        getString(R.string.translate_format_bilingual)});
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerTranslateFormat.setAdapter(adapter);
+        spinnerTranslateFormat.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (applyingSettings) return;
+                int format = position == 0
+                        ? TranslateSettings.FORMAT_TRANSLATION_ONLY : TranslateSettings.FORMAT_BILINGUAL;
+                if (translateSettings.getChatboxFormat() == format) return;
+                translateSettings.setChatboxFormat(format);
+                TranslateService.onSettingsChanged();
+                refreshTranslateCard();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
+        switchTranslateEnable.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (!buttonView.isPressed()) return;
+                if (isChecked) {
+                    if (!startTranslateFromCard()) {
+                        switchTranslateEnable.setChecked(false);
+                    }
+                } else {
+                    TranslateService.stop(MainActivity.this);
+                    translateSettings.setEnabled(false);
+                    toast(getString(R.string.translate_card_stopped));
+                    refreshTranslateCard();
+                }
+            }
+        });
+
+        findViewById(R.id.btn_translate_mic).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (TranslateService.isRunning()) {
+                    toast(getString(R.string.translate_card_mic_already));
+                    refreshTranslateCard();
+                    return;
+                }
+                startTranslateFromCard();
+            }
+        });
+
+        findViewById(R.id.btn_translate_settings).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openTranslateSettings();
+            }
+        });
+    }
+
+    private void openTranslateSettings() {
+        startActivity(new Intent(MainActivity.this, TranslateSettingsActivity.class));
+    }
+
+    /**
+     * 从主界面启动语音翻译（主界面可见，符合麦克风前台服务必须由可见界面启动的要求）。
+     * 缺 Key / 权限时提示并跳到翻译设置页，返回 false。
+     */
+    private boolean startTranslateFromCard() {
+        if (TranslateService.isRunning()) {
+            refreshTranslateCard();
+            return true;
+        }
+        if (translateSettings == null) translateSettings = new TranslateSettings(this);
+        boolean hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+        boolean hasOverlay = Settings.canDrawOverlays(this);
+        boolean ready = hasMic && hasOverlay
+                && translateSettings.hasAsrKey() && translateSettings.hasMtKey()
+                && translateSettings.isAsrConfigured() && translateSettings.isMtConfigured();
+        if (!ready) {
+            TranslateLog.i("UI", "main card start blocked: mic=" + hasMic + " overlay=" + hasOverlay
+                    + " hasAsrKey=" + translateSettings.hasAsrKey()
+                    + " hasMtKey=" + translateSettings.hasMtKey()
+                    + " asrOk=" + translateSettings.isAsrConfigured()
+                    + " mtOk=" + translateSettings.isMtConfigured());
+            toast(getString(R.string.translate_card_need_setup));
+            openTranslateSettings();
+            refreshTranslateCard();
+            return false;
+        }
+        translateSettings.setEnabled(true);
+        TranslateService.start(this);
+        TranslateLog.i("UI", "translate service started from main card");
+        toast(getString(R.string.translate_started));
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!TranslateService.isRunning() && translateSettings != null
+                        && translateSettings.isEnabled()) {
+                    translateSettings.setEnabled(false);
+                }
+                refreshTranslateCard();
+            }
+        }, 400L);
+        return true;
+    }
+
+    private void refreshTranslateCard() {
+        if (translateSettings == null || textTranslateState == null || switchTranslateEnable == null
+                || spinnerTranslateFormat == null) {
+            return;
+        }
+        boolean running = TranslateService.isRunning();
+        TranslateProvider asr = translateSettings.getAsrProvider();
+        TranslateProvider mt = translateSettings.getMtProvider();
+        textTranslateState.setText(running
+                ? getString(R.string.translate_card_state_on)
+                : getString(R.string.translate_card_state_off));
+        textTranslateDetail.setText(getString(R.string.translate_card_detail, asr.label, mt.label));
+        boolean on = running || translateSettings.isEnabled();
+        if (switchTranslateEnable.isChecked() != on) switchTranslateEnable.setChecked(on);
+        int fmt = translateSettings.getChatboxFormat() == TranslateSettings.FORMAT_BILINGUAL ? 1 : 0;
+        if (spinnerTranslateFormat.getSelectedItemPosition() != fmt) {
+            boolean prev = applyingSettings;
+            applyingSettings = true;
+            spinnerTranslateFormat.setSelection(fmt, false);
+            applyingSettings = prev;
+        }
     }
 
     /** 目标设备下拉菜单：本机IP（127.0.0.1）/ 自定义... */
@@ -1270,6 +1419,7 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         refreshRunningState();
         refreshPreview();
         refreshLog();
+        refreshTranslateCard();
         String serviceWarning = ReporterService.getWarning();
         if (serviceWarning != null) {
             textWarning.setText(serviceWarning);

@@ -19,7 +19,6 @@ public class TranslateSettings {
 
     private static final String PREF_NAME = "vrcdi_settings";
 
-    private static final String KEY_API_KEY = "translate_api_key";
     private static final String KEY_ENABLED = "translate_enabled";
     private static final String KEY_TRIGGER_MODE = "translate_trigger_mode";
     private static final String KEY_SENSITIVITY = "translate_sensitivity";
@@ -35,6 +34,16 @@ public class TranslateSettings {
     private static final String KEY_USED_COUNT = "translate_used_count";
     private static final String KEY_OVERLAY_X = "translate_overlay_x";
     private static final String KEY_OVERLAY_Y = "translate_overlay_y";
+
+    // 多服务商：ASR / 翻译各自选择；Key 按厂商共享（同一家只填一次）
+    private static final String KEY_ASR_PROVIDER = "translate_asr_provider";
+    private static final String KEY_MT_PROVIDER = "translate_mt_provider";
+    private static final String PREFIX_KEY = "translate_key_";
+    private static final String PREFIX_MODEL = "translate_model_";
+    private static final String PREFIX_BASE = "translate_base_";
+    /** 旧版只有一个 DeepSeek Key，首次启动迁移到 translate_key_deepseek */
+    private static final String KEY_LEGACY_API_KEY = "translate_api_key";
+    private static final String LEGACY_MIGRATED = "translate_legacy_key_migrated";
 
     /** 触发方式：点按自动断句 */
     public static final int TRIGGER_AUTO = 0;
@@ -58,21 +67,148 @@ public class TranslateSettings {
     public TranslateSettings(Context context) {
         this.sp = context.getApplicationContext()
                 .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        migrateLegacyKey();
+    }
+
+    /** 旧版 DeepSeek 单 Key → 厂商 Key；只迁移一次，之后清掉旧键避免复活 */
+    private void migrateLegacyKey() {
+        try {
+            if (sp.getBoolean(LEGACY_MIGRATED, false)) return;
+            String legacy = sp.getString(KEY_LEGACY_API_KEY, "");
+            legacy = legacy == null ? "" : legacy.trim();
+            SharedPreferences.Editor editor = sp.edit();
+            if (!legacy.isEmpty() && sp.getString(PREFIX_KEY + "deepseek", "").trim().isEmpty()) {
+                editor.putString(PREFIX_KEY + "deepseek", legacy);
+            }
+            editor.remove(KEY_LEGACY_API_KEY);
+            editor.putBoolean(LEGACY_MIGRATED, true);
+            editor.apply();
+        } catch (Throwable ignored) {
+        }
     }
 
     // ---------------- API Key / 总开关 ----------------
 
+    /** 兼容旧调用：等于 DeepSeek 厂商的 Key */
     public String getApiKey() {
-        String value = sp.getString(KEY_API_KEY, "");
+        return getKey("deepseek");
+    }
+
+    /** 兼容旧调用：写入 DeepSeek 厂商的 Key */
+    public void setApiKey(String value) {
+        setKey("deepseek", value);
+    }
+
+    /** 按厂商读取 Key（厂商 id 见 TranslateProvider.keyId） */
+    public String getKey(String keyId) {
+        if (keyId == null || keyId.isEmpty()) return "";
+        String value = sp.getString(PREFIX_KEY + keyId, "");
         return value == null ? "" : value.trim();
     }
 
-    public void setApiKey(String value) {
-        sp.edit().putString(KEY_API_KEY, value == null ? "" : value.trim()).apply();
+    public void setKey(String keyId, String value) {
+        if (keyId == null || keyId.isEmpty()) return;
+        sp.edit().putString(PREFIX_KEY + keyId, value == null ? "" : value.trim()).apply();
     }
 
+    // ---------------- 服务商选择 ----------------
+
+    public String getAsrProviderId() {
+        String value = sp.getString(KEY_ASR_PROVIDER, "");
+        return TranslateProvider.findAsr(value).id;
+    }
+
+    public void setAsrProviderId(String id) {
+        sp.edit().putString(KEY_ASR_PROVIDER, TranslateProvider.findAsr(id).id).apply();
+    }
+
+    public String getMtProviderId() {
+        String value = sp.getString(KEY_MT_PROVIDER, "");
+        return TranslateProvider.findMt(value).id;
+    }
+
+    public void setMtProviderId(String id) {
+        sp.edit().putString(KEY_MT_PROVIDER, TranslateProvider.findMt(id).id).apply();
+    }
+
+    public TranslateProvider getAsrProvider() {
+        return TranslateProvider.findAsr(getAsrProviderId());
+    }
+
+    public TranslateProvider getMtProvider() {
+        return TranslateProvider.findMt(getMtProviderId());
+    }
+
+    /** 某服务商的模型覆盖（空 = 用默认模型） */
+    public String getModelOverride(String providerId) {
+        String value = sp.getString(PREFIX_MODEL + providerId, "");
+        return value == null ? "" : value.trim();
+    }
+
+    public void setModelOverride(String providerId, String value) {
+        if (providerId == null || providerId.isEmpty()) return;
+        sp.edit().putString(PREFIX_MODEL + providerId, value == null ? "" : value.trim()).apply();
+    }
+
+    /** 某服务商的 Base URL 覆盖（仅自定义服务商使用） */
+    public String getBaseUrlOverride(String providerId) {
+        String value = sp.getString(PREFIX_BASE + providerId, "");
+        return value == null ? "" : value.trim();
+    }
+
+    public void setBaseUrlOverride(String providerId, String value) {
+        if (providerId == null || providerId.isEmpty()) return;
+        sp.edit().putString(PREFIX_BASE + providerId,
+                TranslateProvider.normalizeBaseUrl(value)).apply();
+    }
+
+    /** 实际生效的 Base URL（去掉结尾斜杠；自定义服务商为空表示未配置） */
+    public String effectiveBaseUrl(TranslateProvider p) {
+        if (p == null) return "";
+        String override = TranslateProvider.normalizeBaseUrl(getBaseUrlOverride(p.id));
+        if (!override.isEmpty()) return override;
+        return TranslateProvider.normalizeBaseUrl(p.baseUrl);
+    }
+
+    /** 实际生效的模型名（覆盖优先，否则默认模型） */
+    public String effectiveModel(TranslateProvider p) {
+        if (p == null) return "";
+        String override = getModelOverride(p.id);
+        return override.isEmpty() ? p.model : override;
+    }
+
+    public String getKeyFor(TranslateProvider p) {
+        return p == null ? "" : getKey(p.keyId);
+    }
+
+    public boolean hasAsrKey() {
+        return !getKeyFor(getAsrProvider()).isEmpty();
+    }
+
+    public boolean hasMtKey() {
+        return !getKeyFor(getMtProvider()).isEmpty();
+    }
+
+    /** ASR 与翻译两个服务商的 Key 都填了才算就绪 */
     public boolean hasApiKey() {
-        return !getApiKey().isEmpty();
+        return hasAsrKey() && hasMtKey();
+    }
+
+    /** 某个服务商是否已配置完整（有 Key；自定义服务商还要有合法 Base URL 和模型名） */
+    public boolean isProviderConfigured(TranslateProvider p) {
+        if (p == null || getKeyFor(p).isEmpty()) return false;
+        if (p.usesModel && effectiveModel(p).isEmpty()) return false;
+        String base = effectiveBaseUrl(p);
+        if (base.isEmpty()) return false;
+        return base.startsWith("http://") || base.startsWith("https://");
+    }
+
+    public boolean isAsrConfigured() {
+        return isProviderConfigured(getAsrProvider());
+    }
+
+    public boolean isMtConfigured() {
+        return isProviderConfigured(getMtProvider());
     }
 
     public boolean isEnabled() {
