@@ -133,42 +133,65 @@ public class MicSession {
             int bufBytes = Math.max(minBuf, FRAME_SAMPLES * 2 * 6);
             TranslateLog.i("Mic", "buffer minBuf=" + minBuf + " bufBytes=" + bufBytes);
 
-            rec = createStartedRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    "VOICE_RECOGNITION", bufBytes);
-            if (rec == null) {
-                rec = createStartedRecord(MediaRecorder.AudioSource.MIC, "MIC(fallback)", bufBytes);
+            // 先看系统中是否已有其他录音在进行：有的话直接用隐私敏感源（优先级更高），
+            // 不必等被静音后再重试（也覆盖部分机型 ourRecordingConfig 返回 null 的情况）。
+            int activeBefore = countActiveRecordings();
+            TranslateLog.i("Mic", "activeRecordingsBefore=" + activeBefore + " -> "
+                    + (activeBefore > 0 ? "start with VOICE_COMMUNICATION(priority-first)"
+                    : "start with VOICE_RECOGNITION"));
+
+            if (activeBefore > 0) {
+                rec = createStartedRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        "VOICE_COMMUNICATION(priority-first)", bufBytes);
+                if (rec == null) {
+                    rec = createStartedRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                            "VOICE_RECOGNITION(fallback)", bufBytes);
+                }
+                if (rec == null) {
+                    rec = createStartedRecord(MediaRecorder.AudioSource.MIC, "MIC(fallback)", bufBytes);
+                }
+            } else {
+                rec = createStartedRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        "VOICE_RECOGNITION", bufBytes);
+                if (rec == null) {
+                    rec = createStartedRecord(MediaRecorder.AudioSource.MIC, "MIC(fallback)", bufBytes);
+                }
             }
             if (rec == null) {
-                TranslateLog.e("Mic", "no usable AudioRecord (VOICE_RECOGNITION and MIC both failed)", null);
+                TranslateLog.e("Mic", "no usable AudioRecord (all sources failed)", null);
                 deliverError(ERR_MIC_INIT);
                 return;
             }
 
-            // 关键：如果一开录就被系统静音（通常是另一个 App 占着麦克风），立刻改用隐私敏感音源
-            // VOICE_COMMUNICATION 重试——按 Android 10+ 输入共享规则，它能抢到优先级。
-            if (isOurRecordingSilenced(rec)) {
-                TranslateLog.w("Mic", "initial recording is SILENCED by system (another app holds mic?)"
-                        + " — retry with privacy-sensitive source VOICE_COMMUNICATION");
-                stopAndRelease(rec);
-                rec = null;
-                AudioRecord pri = createStartedRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                        "VOICE_COMMUNICATION(priority)", bufBytes);
-                if (pri != null) {
-                    TranslateLog.i("Mic", "priority retry result: silenced=" + isOurRecordingSilenced(pri)
-                            + " routed=" + deviceInfo(pri.getRoutedDevice()));
-                    rec = pri;
-                } else {
-                    TranslateLog.w("Mic", "VOICE_COMMUNICATION failed, revert to normal source");
-                    rec = createStartedRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                            "VOICE_RECOGNITION(retry)", bufBytes);
-                    if (rec == null) {
-                        rec = createStartedRecord(MediaRecorder.AudioSource.MIC, "MIC(retry)", bufBytes);
+            if (needsPriorityRetry(rec)) {
+                if (activeBefore == 0) {
+                    // 备用分支：开始前没看到别的录音，但一开录就被系统静音（或拿不到自己的 config 且系统里多出录音）
+                    TranslateLog.w("Mic", "recording looks SILENCED/contested at start — retry with"
+                            + " privacy-sensitive source VOICE_COMMUNICATION");
+                    stopAndRelease(rec);
+                    rec = null;
+                    AudioRecord pri = createStartedRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                            "VOICE_COMMUNICATION(priority)", bufBytes);
+                    if (pri != null) {
+                        TranslateLog.i("Mic", "priority retry result: silenced=" + isOurRecordingSilenced(pri)
+                                + " routed=" + deviceInfo(pri.getRoutedDevice()));
+                        rec = pri;
+                    } else {
+                        TranslateLog.w("Mic", "VOICE_COMMUNICATION failed, revert to normal source");
+                        rec = createStartedRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                                "VOICE_RECOGNITION(retry)", bufBytes);
+                        if (rec == null) {
+                            rec = createStartedRecord(MediaRecorder.AudioSource.MIC, "MIC(retry)", bufBytes);
+                        }
                     }
-                }
-                if (rec == null) {
-                    TranslateLog.e("Mic", "retry recording failed", null);
-                    deliverError(ERR_MIC_INIT);
-                    return;
+                    if (rec == null) {
+                        TranslateLog.e("Mic", "retry recording failed", null);
+                        deliverError(ERR_MIC_INIT);
+                        return;
+                    }
+                } else {
+                    TranslateLog.w("Mic", "still silenced/contested even with priority source"
+                            + " (another call or higher-priority recorder active?)");
                 }
             }
             record = rec;
@@ -618,9 +641,17 @@ public class MicSession {
         }
     }
 
+    private static AudioRecordingConfiguration getOurConfig(AudioRecord rec) {
+        try {
+            return rec.getActiveRecordingConfiguration();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private static boolean isOurRecordingSilenced(AudioRecord rec) {
         try {
-            AudioRecordingConfiguration cfg = rec.getActiveRecordingConfiguration();
+            AudioRecordingConfiguration cfg = getOurConfig(rec);
             if (cfg == null) return false;
             Method m = cfg.getClass().getMethod("isClientSilenced");
             Object v = m.invoke(cfg);
@@ -628,6 +659,31 @@ public class MicSession {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    private int countActiveRecordings() {
+        try {
+            AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return 0;
+            java.util.List<AudioRecordingConfiguration> list = am.getActiveRecordingConfigurations();
+            return list == null ? 0 : list.size();
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /**
+     * 是否需要换隐私敏感音源重试：
+     *  - 自己的录音被系统标记 silenced=true；
+     *  - 或拿不到自己的 config（部分 ROM 返回 null），但系统里同时存在多于 1 个录音客户端（另一个是别人的）。
+     */
+    private boolean needsPriorityRetry(AudioRecord rec) {
+        if (isOurRecordingSilenced(rec)) return true;
+        if (getOurConfig(rec) == null) {
+            int count = countActiveRecordings();
+            return count > 1;
+        }
+        return false;
     }
 
     public static String extraConfig(AudioRecordingConfiguration cfg) {
