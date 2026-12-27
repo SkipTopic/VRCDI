@@ -691,7 +691,15 @@
     <string name="translate_section_mt">翻訳（MT）サービス</string>
     <string name="translate_provider_label">サービスを選択</string>
     <string name="translate_key_hint_for">API Key（%1$s、この端末にのみ保存）</string>
-    <string name="translate_model_label">モデル名</string>
+    <string name="translate_model_label">モデル（一覧から選択・入力不要）</string>
+    <string name="translate_model_refresh">リスト更新</string>
+    <string name="translate_model_custom">カスタムモデル…（手入力）</string>
+    <string name="translate_model_custom_hint">サービス側のモデル ID を入力（完全一致が必要）</string>
+    <string name="translate_models_fetching">モデル一覧を取得中…</string>
+    <string name="translate_models_fetched">%1$d 件のモデルを取得</string>
+    <string name="translate_models_fetch_failed">取得失敗：%1$s（内蔵リストとカスタムは利用可）</string>
+    <string name="translate_prompt_entry">カスタムプロンプト…（別ページで編集）</string>
+    <string name="translate_prompt_page_title">カスタムプロンプト</string>
     <string name="translate_model_hint">空欄なら既定モデル：%1$s</string>
     <string name="translate_model_required_hint">モデル名（必須、例：whisper-1）</string>
     <string name="translate_base_label">Base URL</string>

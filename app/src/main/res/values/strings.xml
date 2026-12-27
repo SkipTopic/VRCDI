@@ -703,7 +703,15 @@
     <string name="translate_section_mt">翻译（MT）服务商</string>
     <string name="translate_provider_label">选择服务商</string>
     <string name="translate_key_hint_for">API Key（%1$s，只保存在本机）</string>
-    <string name="translate_model_label">模型名</string>
+    <string name="translate_model_label">模型（下拉选择，不用手打）</string>
+    <string name="translate_model_refresh">刷新列表</string>
+    <string name="translate_model_custom">自定义模型…（手动输入）</string>
+    <string name="translate_model_custom_hint">输入服务商后台的模型 ID（必须完全一致）</string>
+    <string name="translate_models_fetching">正在获取模型列表…</string>
+    <string name="translate_models_fetched">已获取 %1$d 个模型</string>
+    <string name="translate_models_fetch_failed">获取失败：%1$s（内置列表和自定义仍可用）</string>
+    <string name="translate_prompt_entry">自定义提示词…（进入单独页面编辑）</string>
+    <string name="translate_prompt_page_title">自定义提示词</string>
     <string name="translate_model_hint">留空用默认模型：%1$s</string>
     <string name="translate_model_required_hint">模型名（必填，如 whisper-1）</string>
     <string name="translate_base_label">接口地址 Base URL</string>

@@ -33,6 +33,7 @@ import android.widget.Toast;
 
 import com.vrcdevicecheck.osc.theme.ThemeManager;
 import com.vrcdevicecheck.osc.translate.DeepSeekClient;
+import com.vrcdevicecheck.osc.translate.ModelCatalog;
 import com.vrcdevicecheck.osc.translate.TranslateErrors;
 import com.vrcdevicecheck.osc.translate.TranslateLog;
 import com.vrcdevicecheck.osc.translate.TranslateProvider;
@@ -71,8 +72,6 @@ public class TranslateSettingsActivity extends BaseActivity {
     private EditText fallbackKeyInput;
     private CheckBox fallbackMtCheck;
     private CheckBox fallbackAsrCheck;
-    private EditText promptForwardInput;
-    private EditText promptReverseInput;
 
     private boolean syncingDeepSeekKey;
     private boolean suppressEnable;
@@ -433,69 +432,6 @@ public class TranslateSettingsActivity extends BaseActivity {
         root.addView(fallbackAsrCheck, topMargin(2));
         updateMultiLangVisibility();
 
-        // ---- 翻译提示词（高级） ----
-        root.addView(sectionTitle(R.string.translate_section_prompt), topMargin(16));
-
-        TextView promptNote = new TextView(this);
-        promptNote.setTextSize(12f);
-        promptNote.setTextColor(getColor(R.color.text_secondary));
-        promptNote.setLineSpacing(dp(2), 1f);
-        promptNote.setText(R.string.translate_prompt_note);
-        root.addView(promptNote, topMargin(2));
-
-        TextView promptForwardLabel = new TextView(this);
-        promptForwardLabel.setTextSize(12f);
-        promptForwardLabel.setTextColor(getColor(R.color.text_primary));
-        promptForwardLabel.setText(R.string.translate_prompt_forward_label);
-        root.addView(promptForwardLabel, topMargin(8));
-
-        promptForwardInput = new EditText(this);
-        promptForwardInput.setTextSize(12f);
-        promptForwardInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        promptForwardInput.setHorizontallyScrolling(false);
-        promptForwardInput.setMinLines(6);
-        promptForwardInput.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
-        promptForwardInput.setText(promptDisplay(ts.getForwardPrompt(), DeepSeekClient.DEFAULT_FORWARD_PROMPT));
-        root.addView(promptForwardInput, matchWrap());
-
-        TextView promptReverseLabel = new TextView(this);
-        promptReverseLabel.setTextSize(12f);
-        promptReverseLabel.setTextColor(getColor(R.color.text_primary));
-        promptReverseLabel.setText(R.string.translate_prompt_reverse_label);
-        root.addView(promptReverseLabel, topMargin(8));
-
-        promptReverseInput = new EditText(this);
-        promptReverseInput.setTextSize(12f);
-        promptReverseInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        promptReverseInput.setHorizontallyScrolling(false);
-        promptReverseInput.setMinLines(5);
-        promptReverseInput.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
-        promptReverseInput.setText(promptDisplay(ts.getReversePrompt(), DeepSeekClient.DEFAULT_REVERSE_PROMPT));
-        root.addView(promptReverseInput, matchWrap());
-
-        LinearLayout promptRow = new LinearLayout(this);
-        promptRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button savePrompt = new Button(this);
-        savePrompt.setText(R.string.translate_prompt_save);
-        savePrompt.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                savePrompts();
-            }
-        });
-        promptRow.addView(savePrompt, weightWrap(1f));
-
-        Button resetPrompt = new Button(this);
-        resetPrompt.setText(R.string.translate_prompt_reset);
-        resetPrompt.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                resetPrompts();
-            }
-        });
-        promptRow.addView(resetPrompt, weightWrap(1f));
-        root.addView(promptRow, topMargin(4));
-
         // ---- 每日额度 ----
         root.addView(sectionTitle(R.string.translate_section_quota), topMargin(16));
 
@@ -623,6 +559,18 @@ public class TranslateSettingsActivity extends BaseActivity {
         root.addView(logView, topMargin(6));
         refreshLogView();
 
+        // ---- 自定义提示词入口（放到最里面，点进单独页面编辑，避免误触） ----
+        Button promptEntry = new Button(this);
+        promptEntry.setText(R.string.translate_prompt_entry);
+        promptEntry.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                saveAllPanels();
+                startActivity(new Intent(TranslateSettingsActivity.this, PromptSettingsActivity.class));
+            }
+        });
+        root.addView(promptEntry, topMargin(20));
+
         setContentView(scroll);
     }
 
@@ -739,11 +687,17 @@ public class TranslateSettingsActivity extends BaseActivity {
         final TranslateProvider[] providers;
         Spinner spinner;
         EditText keyInput;
+        Spinner modelSpinner;
+        Button refreshModelsButton;
         EditText modelInput;
-        EditText baseInput;
+        TextView modelStatus;
         TextView modelLabel;
+        EditText baseInput;
         TextView baseLabel;
         TextView testStatus;
+        String[] modelOptions = new String[0];
+        int modelSpinnerLastPos = -1;
+        boolean fetchingModels;
         CheckBox showKey;
         Button saveButton;
         Button testButton;
@@ -834,18 +788,56 @@ public class TranslateSettingsActivity extends BaseActivity {
         });
         root.addView(panel.showKey);
 
-        // 模型（不需要模型的服务商隐藏）
+        // 模型：下拉选择（内置常用清单，点「刷新列表」拉服务商 /models 覆盖），末尾「自定义模型…」才需要手输
         panel.modelLabel = new TextView(this);
         panel.modelLabel.setTextSize(12f);
         panel.modelLabel.setTextColor(getColor(R.color.text_primary));
         panel.modelLabel.setText(R.string.translate_model_label);
         root.addView(panel.modelLabel, topMargin(4));
 
+        LinearLayout modelRow = new LinearLayout(this);
+        modelRow.setOrientation(LinearLayout.HORIZONTAL);
+        modelRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        panel.modelSpinner = new Spinner(this);
+        modelRow.addView(panel.modelSpinner, weightWrap(1f));
+
+        panel.refreshModelsButton = new Button(this);
+        panel.refreshModelsButton.setText(R.string.translate_model_refresh);
+        panel.refreshModelsButton.setTextSize(11f);
+        panel.refreshModelsButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refreshModelList(panel);
+            }
+        });
+        modelRow.addView(panel.refreshModelsButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(modelRow, topMargin(2));
+
+        panel.modelSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (panel.suppress) return;
+                if (position == panel.modelSpinnerLastPos) return;
+                panel.modelSpinnerLastPos = position;
+                onModelSelected(panel, position);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
         panel.modelInput = new EditText(this);
         panel.modelInput.setSingleLine(true);
-        panel.modelInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        panel.modelInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         panel.modelInput.setTextSize(13f);
         root.addView(panel.modelInput, matchWrap());
+
+        panel.modelStatus = new TextView(this);
+        panel.modelStatus.setTextSize(11f);
+        panel.modelStatus.setTextColor(getColor(R.color.text_secondary));
+        root.addView(panel.modelStatus, topMargin(2));
 
         // Base URL（只有自定义服务商显示）
         panel.baseLabel = new TextView(this);
@@ -1005,16 +997,21 @@ public class TranslateSettingsActivity extends BaseActivity {
         panel.keyInput.setVisibility(p.keyHidden ? View.GONE : View.VISIBLE);
         panel.showKey.setVisibility(p.keyHidden ? View.GONE : View.VISIBLE);
         if (p.keyHidden) panel.showKey.setChecked(false);
-        panel.modelInput.setText(ts.getModelOverride(p.id));
-        if (p.modelHintRes != 0) {
-            panel.modelInput.setHint(p.modelHintRes);
-        } else if (p.model.isEmpty()) {
-            panel.modelInput.setHint(R.string.translate_model_required_hint);
-        } else {
-            panel.modelInput.setHint(getString(R.string.translate_model_hint, p.model));
-        }
+        boolean plainModelInput = p.usesModel && p.modelHintRes != 0; // 例如 Azure 语音识别这个字段填识别语言
+        boolean pickerModel = p.usesModel && !plainModelInput;
         panel.modelLabel.setVisibility(p.usesModel ? View.VISIBLE : View.GONE);
-        panel.modelInput.setVisibility(p.usesModel ? View.VISIBLE : View.GONE);
+        panel.modelSpinner.setVisibility(pickerModel ? View.VISIBLE : View.GONE);
+        panel.refreshModelsButton.setVisibility(pickerModel ? View.VISIBLE : View.GONE);
+        panel.modelStatus.setVisibility(View.GONE);
+        panel.modelStatus.setText("");
+        panel.modelInput.setVisibility(View.GONE);
+        if (plainModelInput) {
+            panel.modelInput.setVisibility(View.VISIBLE);
+            panel.modelInput.setHint(p.modelHintRes);
+            panel.modelInput.setText(ts.getModelOverride(p.id));
+        } else if (pickerModel) {
+            populateModelSpinner(panel, ts.effectiveModel(p));
+        }
         panel.baseLabel.setVisibility(p.custom ? View.VISIBLE : View.GONE);
         panel.baseInput.setVisibility(p.custom ? View.VISIBLE : View.GONE);
         panel.baseInput.setText(p.custom ? ts.getBaseUrlOverride(p.id) : "");
@@ -1041,13 +1038,140 @@ public class TranslateSettingsActivity extends BaseActivity {
         panel.thinkingRow.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
+    /** 用「内置/缓存列表 + 自定义…」填充模型下拉；current 不在列表里时自动选中「自定义」并显示输入框 */
+    private void populateModelSpinner(ProviderPanel panel, String current) {
+        TranslateProvider p = panel.current();
+        List<String> opts = ModelCatalog.options(p.id, p.model, ts.getCachedModels(p.id), current);
+        panel.modelOptions = opts.toArray(new String[0]);
+        String[] labels = new String[panel.modelOptions.length + 1];
+        int selected = panel.modelOptions.length; // 默认落在“自定义”
+        for (int i = 0; i < panel.modelOptions.length; i++) {
+            labels[i] = panel.modelOptions[i];
+            if (panel.modelOptions[i].equals(current)) selected = i;
+        }
+        labels[panel.modelOptions.length] = getString(R.string.translate_model_custom);
+        boolean wasSuppress = panel.suppress;
+        panel.suppress = true;
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        panel.modelSpinner.setAdapter(adapter);
+        panel.modelSpinner.setSelection(selected, false);
+        panel.modelSpinnerLastPos = selected;
+        boolean custom = selected == panel.modelOptions.length;
+        panel.modelInput.setVisibility(custom ? View.VISIBLE : View.GONE);
+        if (custom) {
+            panel.modelInput.setHint(p.model.isEmpty()
+                    ? R.string.translate_model_required_hint : R.string.translate_model_custom_hint);
+            panel.modelInput.setText(current == null ? "" : current);
+        } else {
+            panel.modelInput.setText("");
+        }
+        panel.suppress = wasSuppress;
+    }
+
+    /** 下拉选了某一项：选的是模型就直接存下来；选“自定义…”才露出手输框 */
+    private void onModelSelected(ProviderPanel panel, int position) {
+        TranslateProvider p = panel.current();
+        if (position == panel.modelOptions.length) {
+            panel.modelInput.setVisibility(View.VISIBLE);
+            panel.modelInput.setHint(p.model.isEmpty()
+                    ? R.string.translate_model_required_hint : R.string.translate_model_custom_hint);
+            panel.modelInput.setText(ts.getModelOverride(p.id));
+            panel.modelInput.requestFocus();
+        } else if (position >= 0 && position < panel.modelOptions.length) {
+            panel.modelInput.setVisibility(View.GONE);
+            ts.setModelOverride(p.id, panel.modelOptions[position]);
+            TranslateService.onSettingsChanged();
+        }
+    }
+
+    /** 面板当前生效的模型值（手输框 / 下拉选项 / 已存值） */
+    private String currentModelValue(ProviderPanel panel) {
+        TranslateProvider p = panel.current();
+        if (p.modelHintRes != 0) return textOf(panel.modelInput);
+        if (panel.modelSpinner != null && panel.modelOptions != null
+                && panel.modelSpinner.getSelectedItemPosition() == panel.modelOptions.length) {
+            return textOf(panel.modelInput);
+        }
+        int pos = panel.modelSpinner == null ? -1 : panel.modelSpinner.getSelectedItemPosition();
+        if (panel.modelOptions != null && pos >= 0 && pos < panel.modelOptions.length) {
+            return panel.modelOptions[pos];
+        }
+        return ts.getModelOverride(p.id);
+    }
+
+    /** 点「刷新列表」：用当前 Key/Base URL 拉服务商 /models，成功后缓存并重填下拉 */
+    private void refreshModelList(final ProviderPanel panel) {
+        final TranslateProvider p = panel.current();
+        if (panel.fetchingModels) return;
+        persistPanel(panel);
+        final String base = ts.effectiveBaseUrl(p);
+        final String key = ts.getKeyFor(p);
+        if (!p.keyOptional && key.isEmpty()) {
+            panel.modelStatus.setVisibility(View.VISIBLE);
+            panel.modelStatus.setTextColor(getColor(R.color.err));
+            panel.modelStatus.setText(R.string.translate_err_no_key);
+            return;
+        }
+        if (!p.custom && base.isEmpty()) {
+            panel.modelStatus.setVisibility(View.VISIBLE);
+            panel.modelStatus.setTextColor(getColor(R.color.err));
+            panel.modelStatus.setText(R.string.translate_err_provider_incomplete);
+            return;
+        }
+        panel.fetchingModels = true;
+        panel.refreshModelsButton.setEnabled(false);
+        panel.modelStatus.setVisibility(View.VISIBLE);
+        panel.modelStatus.setTextColor(getColor(R.color.text_secondary));
+        panel.modelStatus.setText(R.string.translate_models_fetching);
+        TranslateLog.i("UI", "fetch models start provider=" + p.id + " base=" + base);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                List<String> list = null;
+                String err = null;
+                try {
+                    list = DeepSeekClient.listModels(p, base, key);
+                } catch (DeepSeekClient.ApiException e) {
+                    err = TranslateErrors.apiError(TranslateSettingsActivity.this, e);
+                } catch (Throwable t) {
+                    err = getString(R.string.translate_err_unknown, t.getClass().getSimpleName());
+                }
+                final List<String> fList = list;
+                final String fErr = err;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        panel.fetchingModels = false;
+                        panel.refreshModelsButton.setEnabled(true);
+                        if (panel.current() != p) return;
+                        if (fList != null && !fList.isEmpty()) {
+                            ts.setCachedModels(p.id, fList);
+                            populateModelSpinner(panel, ts.effectiveModel(p));
+                            panel.modelStatus.setTextColor(getColor(R.color.ok));
+                            panel.modelStatus.setText(getString(R.string.translate_models_fetched, fList.size()));
+                            TranslateLog.i("UI", "fetch models ok provider=" + p.id + " count=" + fList.size());
+                        } else {
+                            panel.modelStatus.setTextColor(getColor(R.color.err));
+                            panel.modelStatus.setText(getString(R.string.translate_models_fetch_failed,
+                                    fErr == null ? getString(R.string.translate_err_unknown, "") : fErr));
+                            TranslateLog.w("UI", "fetch models failed provider=" + p.id + " err=" + fErr);
+                        }
+                    }
+                });
+            }
+        }, "vrcdi-models").start();
+    }
+
     private void persistPanel(ProviderPanel panel) {
         if (panel == null) return;
         TranslateProvider p = panel.current();
         String key = textOf(panel.keyInput);
         ts.setKey(p.keyId, key);
         panel.keyInput.setText(key);
-        if (p.usesModel) ts.setModelOverride(p.id, textOf(panel.modelInput));
+        if (p.usesModel) ts.setModelOverride(p.id, currentModelValue(panel));
         if (p.custom) ts.setBaseUrlOverride(p.id, textOf(panel.baseInput));
     }
 
@@ -1107,30 +1231,6 @@ public class TranslateSettingsActivity extends BaseActivity {
     private static String textOf(EditText input) {
         if (input == null || input.getText() == null) return "";
         return input.getText().toString().trim();
-    }
-
-    /** 提示词输入框显示的内容：自定义非空显示自定义，否则显示内置默认模板 */
-    private static String promptDisplay(String custom, String template) {
-        return custom == null || custom.isEmpty() ? template : custom;
-    }
-
-    private void savePrompts() {
-        String fwd = textOf(promptForwardInput);
-        String rev = textOf(promptReverseInput);
-        // 和内置模板一模一样就当作「默认」，避免以后改进默认提示词时用户还卡在旧版
-        ts.setForwardPrompt(DeepSeekClient.DEFAULT_FORWARD_PROMPT.equals(fwd) ? "" : fwd);
-        ts.setReversePrompt(DeepSeekClient.DEFAULT_REVERSE_PROMPT.equals(rev) ? "" : rev);
-        TranslateService.onSettingsChanged();
-        toast(getString(R.string.translate_prompt_saved));
-    }
-
-    private void resetPrompts() {
-        ts.setForwardPrompt("");
-        ts.setReversePrompt("");
-        if (promptForwardInput != null) promptForwardInput.setText(DeepSeekClient.DEFAULT_FORWARD_PROMPT);
-        if (promptReverseInput != null) promptReverseInput.setText(DeepSeekClient.DEFAULT_REVERSE_PROMPT);
-        TranslateService.onSettingsChanged();
-        toast(getString(R.string.translate_prompt_reset_done));
     }
 
     @Override

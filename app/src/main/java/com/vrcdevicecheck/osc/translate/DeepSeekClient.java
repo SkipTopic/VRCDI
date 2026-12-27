@@ -15,6 +15,7 @@ import java.net.URLEncoder;
 import java.nio.charset.Charset;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -423,6 +424,68 @@ public final class DeepSeekClient {
                 || d.contains("extra fields") || d.contains("unrecognized")
                 || d.contains("unsupported") || d.contains("not support")
                 || d.contains("参数") || d.contains("不支持");
+    }
+
+    /**
+     * 获取服务商可用模型 ID 列表（GET {base}/models），用于设置页模型下拉的「刷新列表」。
+     * 兼容 OpenAI 风格 {"data":[{"id":"..."}]}、字符串数组与 {"models":[...]}；阻塞，子线程调用。
+     */
+    public static List<String> listModels(TranslateProvider p, String baseUrl, String apiKey) throws ApiException {
+        if (p == null) p = TranslateProvider.DEFAULT_MT;
+        String base = normalizeBase(baseUrl);
+        if (base.isEmpty()) throw new ApiException(ERR_BAD_RESPONSE, "base url missing");
+        String key = apiKey == null ? "" : apiKey.trim();
+        if (key.isEmpty() && !p.keyOptional) throw new ApiException(ERR_NO_KEY, "no key");
+        String url = base + "/models";
+        HttpURLConnection conn = null;
+        String respBody = "";
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestMethod("GET");
+            conn.setUseCaches(false);
+            if (!key.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + key);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+            if ("opencode".equals(p.keyId)) conn.setRequestProperty("x-opencode-session", OPENCODE_SESSION);
+
+            int code = conn.getResponseCode();
+            respBody = readBody(conn, code);
+            if (code != HttpURLConnection.HTTP_OK) throw httpError(code, respBody, false);
+            JSONObject json = new JSONObject(respBody);
+            JSONArray data = json.optJSONArray("data");
+            if (data == null) data = json.optJSONArray("models");
+            LinkedHashSet<String> ids = new LinkedHashSet<String>();
+            if (data != null) {
+                for (int i = 0; i < data.length(); i++) {
+                    Object item = data.opt(i);
+                    String id = null;
+                    if (item instanceof JSONObject) {
+                        JSONObject m = (JSONObject) item;
+                        id = m.optString("id", "");
+                        if (id == null || id.trim().isEmpty()) id = m.optString("model", "");
+                        if (id == null || id.trim().isEmpty()) id = m.optString("name", "");
+                    } else if (item instanceof String) {
+                        id = (String) item;
+                    }
+                    if (id != null && !id.trim().isEmpty()) ids.add(id.trim());
+                }
+            }
+            return new ArrayList<String>(ids);
+        } catch (ApiException e) {
+            throw e;
+        } catch (SocketTimeoutException e) {
+            throw new ApiException(ERR_TIMEOUT, "models timeout");
+        } catch (IOException e) {
+            throw new ApiException(ERR_NETWORK, e.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(e.getMessage())));
+        } catch (JSONException e) {
+            throw new ApiException(ERR_BAD_RESPONSE, "models json: " + trimDetail(respBody));
+        } catch (Throwable t) {
+            throw new ApiException(ERR_UNKNOWN, t.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(t.getMessage())));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     /** DeepL 专有协议（免费 Key 以 :fx 结尾，走 api-free.deepl.com） */

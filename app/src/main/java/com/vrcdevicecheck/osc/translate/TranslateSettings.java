@@ -43,6 +43,7 @@ public class TranslateSettings {
     private static final String KEY_MT_PROVIDER = "translate_mt_provider";
     private static final String PREFIX_KEY = "translate_key_";
     private static final String PREFIX_MODEL = "translate_model_";
+    private static final String PREFIX_MODEL_CACHE = "translate_models_cache_";
     private static final String PREFIX_BASE = "translate_base_";
     /** 旧版只有一个 DeepSeek Key，首次启动迁移到 translate_key_deepseek */
     private static final String KEY_LEGACY_API_KEY = "translate_api_key";
@@ -177,6 +178,18 @@ public class TranslateSettings {
     public void setModelOverride(String providerId, String value) {
         if (providerId == null || providerId.isEmpty()) return;
         sp.edit().putString(PREFIX_MODEL + providerId, value == null ? "" : value.trim()).apply();
+    }
+
+    /** 上次从服务商 /models 拉取并缓存的模型列表（空 = 没拉过，用内置清单） */
+    public List<String> getCachedModels(String providerId) {
+        if (providerId == null || providerId.isEmpty()) return new ArrayList<String>();
+        return ModelCatalog.decode(sp.getString(PREFIX_MODEL_CACHE + providerId, ""));
+    }
+
+    public void setCachedModels(String providerId, List<String> models) {
+        if (providerId == null || providerId.isEmpty()) return;
+        sp.edit().putString(PREFIX_MODEL_CACHE + providerId,
+                ModelCatalog.encode(models)).apply();
     }
 
     /** 某服务商的 Base URL 覆盖（仅自定义服务商使用） */

@@ -691,7 +691,15 @@
     <string name="translate_section_mt">Сервис перевода (MT)</string>
     <string name="translate_provider_label">Выберите сервис</string>
     <string name="translate_key_hint_for">API-ключ (%1$s, хранится только здесь)</string>
-    <string name="translate_model_label">Имя модели</string>
+    <string name="translate_model_label">Модель (выбор из списка — вводить не нужно)</string>
+    <string name="translate_model_refresh">Обновить список</string>
+    <string name="translate_model_custom">Своя модель… (ввести вручную)</string>
+    <string name="translate_model_custom_hint">Введите ID модели у сервиса (должно совпадать точно)</string>
+    <string name="translate_models_fetching">Загрузка списка моделей…</string>
+    <string name="translate_models_fetched">Получено моделей: %1$d</string>
+    <string name="translate_models_fetch_failed">Ошибка загрузки: %1$s (встроенный список и своя модель по-прежнему работают)</string>
+    <string name="translate_prompt_entry">Свои промпты… (отдельная страница)</string>
+    <string name="translate_prompt_page_title">Свои промпты</string>
     <string name="translate_model_hint">Пусто — модель по умолчанию: %1$s</string>
     <string name="translate_model_required_hint">Имя модели (обязательно, напр. whisper-1)</string>
     <string name="translate_base_label">Base URL</string>
