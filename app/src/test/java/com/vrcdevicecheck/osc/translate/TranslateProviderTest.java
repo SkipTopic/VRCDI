@@ -61,6 +61,7 @@ public class TranslateProviderTest {
         assertTrue(TranslateProvider.findMt("antdigital_mt").supportsThinking());
         assertTrue(TranslateProvider.findMt("scnet_mt").supportsThinking());
         assertTrue(TranslateProvider.findMt("opencode_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("minimax_mt").supportsThinking());
         // 非对话接口不显示：机器翻译接口与所有 ASR
         assertFalse(TranslateProvider.findMt("msedge_mt").supportsThinking());
         assertFalse(TranslateProvider.findMt("mymemory_mt").supportsThinking());
@@ -88,6 +89,12 @@ public class TranslateProviderTest {
         TranslateProvider opencode = TranslateProvider.findMt("opencode_mt");
         assertEquals("https://opencode.ai/inference/go/openai/v1", opencode.baseUrl);
         assertEquals(TranslateProvider.PROTO_OPENAI_CHAT, opencode.protocol);
+
+        TranslateProvider minimax = TranslateProvider.findMt("minimax_mt");
+        assertEquals("https://api.minimaxi.com/v1", minimax.baseUrl);
+        assertEquals(TranslateProvider.PROTO_OPENAI_CHAT, minimax.protocol);
+        assertEquals("MiniMax-M4-Highspeed", minimax.model);
+        assertTrue(minimax.usesModel);
     }
 
     @Test

@@ -227,8 +227,9 @@ public final class ThinkingAdapter {
         }
 
         if (m.contains("minimax")) {
-            // MiniMax-M4（2026-12 蚂蚁数科实测）：不能关思考，只接受 reasoning_effort，low/medium/high/max 四档都认
-            add(list, STYLE_EFFORT_ALL, STYLE_EFFORT_LHM, STYLE_NONE);
+            // MiniMax-M4 / M3.x（2026-12-27 官方平台实测 + 蚂蚁数科实测）：不能关思考，只认 reasoning_effort，
+            // low/medium/high/max 四档都接受；若某旧模型不认 max，400 后降到 low/medium/high 档
+            add(list, STYLE_EFFORT_ALL, STYLE_EFFORT_OAI, STYLE_EFFORT_LHM, STYLE_NONE);
             return list;
         }
 

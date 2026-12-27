@@ -165,6 +165,12 @@ public class ThinkingAdapterTest {
     public void minimaxAlwaysThinksWithFourLevelEffort() {
         TranslateProvider ant = TranslateProvider.findMt("antdigital_mt");
         assertEquals(ThinkingAdapter.STYLE_EFFORT_ALL, first(ant, "minimax-m4"));
+        // 官方 MiniMax 平台：模型名大小写不同、带 Highspeed 后缀，同样走四档 effort
+        TranslateProvider mm = TranslateProvider.findMt("minimax_mt");
+        assertEquals(ThinkingAdapter.STYLE_EFFORT_ALL, first(mm, "MiniMax-M4-Highspeed"));
+        assertTrue(ThinkingAdapter.candidates(mm, "MiniMax-M4").contains(ThinkingAdapter.STYLE_EFFORT_OAI));
+        // 平台上的 DeepSeek-Flash 仍按 DeepSeek 协议（thinking.type=disabled 实测有效）
+        assertEquals(ThinkingAdapter.STYLE_DEEPSEEK, first(mm, "DeepSeek-Flash"));
         ThinkingAdapter.Patch on = ThinkingAdapter.patch(ThinkingAdapter.STYLE_EFFORT_ALL, true, "medium");
         assertEquals("medium", on.reasoningEffort);
         assertNull(on.thinkingType);

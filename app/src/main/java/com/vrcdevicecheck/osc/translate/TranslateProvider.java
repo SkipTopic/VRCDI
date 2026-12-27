@@ -138,6 +138,8 @@ public final class TranslateProvider {
                     "https://api.scnet.cn/api/llm/v1", "DeepSeek-V4.1-Flash-1017", false, true),
             req("opencode_mt", "opencode", "OpenCode Go（订阅套餐 API）", PROTO_OPENAI_CHAT,
                     "https://opencode.ai/inference/go/openai/v1", "deepseek-v4.1-flash", false, true),
+            req("minimax_mt", "minimax", "MiniMax（MiniMax 开放平台）", PROTO_OPENAI_CHAT,
+                    "https://api.minimaxi.com/v1", "MiniMax-M4-Highspeed", false, true),
             new TranslateProvider("deepl_mt", "deepl", "DeepL", PROTO_DEEPL,
                     "https://api.deepl.com", "", false, false, false, false, false, 0, 0),
             new TranslateProvider("azure_mt", "azure_translator", "微软 Azure 翻译（F0 免费）",
