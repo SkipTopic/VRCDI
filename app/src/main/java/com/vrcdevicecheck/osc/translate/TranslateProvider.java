@@ -133,7 +133,7 @@ public final class TranslateProvider {
             req("gemini_mt", "gemini", "Google Gemini", PROTO_OPENAI_CHAT,
                     "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", false, true),
             req("antdigital_mt", "antdigital", "蚂蚁数科 MaaS（蚂蚁大模型平台）", PROTO_OPENAI_CHAT,
-                    "https://maas-api.antdigital.com/v1", "qwen3.6-plus", false, true),
+                    "https://maas-api.antdigital.com/v1", "deepseek-v4.1-flash-1214", false, true),
             req("scnet_mt", "scnet", "国家超算互联网（SCNet）", PROTO_OPENAI_CHAT,
                     "https://api.scnet.cn/api/llm/v1", "DeepSeek-V4.1-Flash-1017", false, true),
             req("opencode_mt", "opencode", "OpenCode Go（订阅套餐 API）", PROTO_OPENAI_CHAT,

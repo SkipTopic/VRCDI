@@ -352,7 +352,8 @@ public final class DeepSeekClient {
         if (patch.enableThinking != null) body.put("enable_thinking", patch.enableThinking.booleanValue());
         if (patch.reasoningEffort != null) body.put("reasoning_effort", patch.reasoningEffort);
         body.put("stream", false);
-        body.put("temperature", 0.2);
+        // Kimi K3 / OpenAI 推理系等模型对 temperature 有固定要求，传了会 400，直接不传用模型默认值
+        if (!ThinkingAdapter.omitTemperature(modelId)) body.put("temperature", 0.2);
 
         JSONArray messages = new JSONArray();
         JSONObject sys = new JSONObject();

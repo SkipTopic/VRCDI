@@ -78,6 +78,8 @@ public class TranslateProviderTest {
         assertEquals("https://maas-api.antdigital.com/v1", ant.baseUrl);
         assertEquals(TranslateProvider.PROTO_OPENAI_CHAT, ant.protocol);
         assertTrue(ant.usesModel);
+        // 2026-12-27 用真实 Key 验证过的可用默认模型（DeepSeek V4.1 Flash）
+        assertEquals("deepseek-v4.1-flash-1214", ant.model);
 
         TranslateProvider scnet = TranslateProvider.findMt("scnet_mt");
         assertEquals("https://api.scnet.cn/api/llm/v1", scnet.baseUrl);

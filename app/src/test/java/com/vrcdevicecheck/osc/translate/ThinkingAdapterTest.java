@@ -162,11 +162,38 @@ public class ThinkingAdapterTest {
     }
 
     @Test
+    public void minimaxAlwaysThinksWithFourLevelEffort() {
+        TranslateProvider ant = TranslateProvider.findMt("antdigital_mt");
+        assertEquals(ThinkingAdapter.STYLE_EFFORT_ALL, first(ant, "minimax-m4"));
+        ThinkingAdapter.Patch on = ThinkingAdapter.patch(ThinkingAdapter.STYLE_EFFORT_ALL, true, "medium");
+        assertEquals("medium", on.reasoningEffort);
+        assertNull(on.thinkingType);
+        assertEquals("max", ThinkingAdapter.patch(ThinkingAdapter.STYLE_EFFORT_ALL, true, "max").reasoningEffort);
+        ThinkingAdapter.Patch off = ThinkingAdapter.patch(ThinkingAdapter.STYLE_EFFORT_ALL, false, "max");
+        assertEquals("low", off.reasoningEffort);
+        assertTrue(off.thinkingType == null && off.enableThinking == null);
+    }
+
+    @Test
+    public void omitTemperatureForFixedSamplingModels() {
+        assertTrue(ThinkingAdapter.omitTemperature("kimi-k3.1-pro"));
+        assertTrue(ThinkingAdapter.omitTemperature("moonshot-v1-8k"));
+        assertTrue(ThinkingAdapter.omitTemperature("gpt-5.4-mini"));
+        assertTrue(ThinkingAdapter.omitTemperature("o4-mini"));
+        assertFalse(ThinkingAdapter.omitTemperature("deepseek-flash"));
+        assertFalse(ThinkingAdapter.omitTemperature("glm-5.4"));
+        assertFalse(ThinkingAdapter.omitTemperature("openai/gpt-oss-20b"));
+        assertFalse(ThinkingAdapter.omitTemperature("qwen3.6-plus"));
+        assertFalse(ThinkingAdapter.omitTemperature("minimax-m4"));
+        assertFalse(ThinkingAdapter.omitTemperature(null));
+    }
+
+    @Test
     public void patchIsNeverEmptyForRealStylesWhenEnabled() {
         int[] styles = {ThinkingAdapter.STYLE_DEEPSEEK, ThinkingAdapter.STYLE_TOGGLE,
                 ThinkingAdapter.STYLE_TOGGLE_EFFORT_LHM, ThinkingAdapter.STYLE_TOGGLE_EFFORT_OAI,
                 ThinkingAdapter.STYLE_ENABLE_THINKING, ThinkingAdapter.STYLE_EFFORT_LHM,
-                ThinkingAdapter.STYLE_EFFORT_OAI};
+                ThinkingAdapter.STYLE_EFFORT_OAI, ThinkingAdapter.STYLE_EFFORT_ALL};
         for (int style : styles) {
             ThinkingAdapter.Patch on = ThinkingAdapter.patch(style, true, "high");
             assertFalse("style " + style + " enabled patch empty", on.isEmpty());

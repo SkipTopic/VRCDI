@@ -36,6 +36,8 @@ public final class ThinkingAdapter {
     public static final int STYLE_EFFORT_LHM = 6;
     /** 始终思考、只能调强度：reasoning_effort(low/medium/high)；关闭思考时发最低档 low */
     public static final int STYLE_EFFORT_OAI = 7;
+    /** 始终思考、四档全支持：reasoning_effort 原样发 low/medium/high/max（MiniMax-M4 等）；关闭发 low */
+    public static final int STYLE_EFFORT_ALL = 8;
 
     /** 通用档位（界面选择），顺序即界面顺序 */
     public static final String[] EFFORTS = {"low", "medium", "high", "max"};
@@ -112,6 +114,9 @@ public final class ThinkingAdapter {
                 break;
             case STYLE_EFFORT_OAI:
                 p.reasoningEffort = enabled ? mapOai(effort) : "low";
+                break;
+            case STYLE_EFFORT_ALL:
+                p.reasoningEffort = enabled ? normalizeEffort(effort) : "low";
                 break;
             case STYLE_NONE:
             default:
@@ -221,6 +226,12 @@ public final class ThinkingAdapter {
             return list;
         }
 
+        if (m.contains("minimax")) {
+            // MiniMax-M4（2026-12 蚂蚁数科实测）：不能关思考，只接受 reasoning_effort，low/medium/high/max 四档都认
+            add(list, STYLE_EFFORT_ALL, STYLE_EFFORT_LHM, STYLE_NONE);
+            return list;
+        }
+
         if (m.contains("doubao") || m.contains("seed-") || m.contains("seed_") || m.contains("coze-")) {
             if (m.contains("seedance") || m.contains("seedream") || m.contains("seededit")) {
                 add(list, STYLE_NONE);
@@ -255,6 +266,20 @@ public final class ThinkingAdapter {
             add(list, STYLE_NONE);
         }
         return list;
+    }
+
+    /**
+     * 这些模型对 temperature 有固定要求（Kimi K3 只允许 1；Moonshot K2.x 思考模式固定 1；OpenAI o 系/GPT-5+/Codex 不支持自定义温度），
+     * 一律不传 temperature，用模型默认值，避免 400。
+     */
+    public static boolean omitTemperature(String model) {
+        String m = model == null ? "" : model.trim().toLowerCase(Locale.US);
+        if (m.isEmpty()) return false;
+        if (m.contains("kimi") || m.contains("moonshot")) return true;
+        if (m.contains("gpt-oss")) return false;
+        if (m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4")
+                || m.contains("/o1") || m.contains("/o3") || m.contains("/o4")) return true;
+        return m.contains("gpt-5") || m.contains("gpt-6") || m.contains("codex");
     }
 
     /** 判断候选风格是否支持：界面用来在「试过都不支持」时隐藏开关 */
