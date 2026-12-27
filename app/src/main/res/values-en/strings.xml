@@ -730,9 +730,10 @@
     <string name="translate_fallback_asr">Use DeepSeek fallback when speech recognition fails</string>
     <string name="translate_fallback_need_key">Fallback needs a DeepSeek key. Please enter it first.</string>
     <string name="translate_thinking_switch">Thinking mode (slower, but more accurate on tricky lines; off by default)</string>
-    <string name="translate_thinking_note">When on, the model reasons before translating, so replies take a few seconds longer — good for long, slang-heavy or unclear lines. Only applies to DeepSeek and the custom OpenAI-compatible provider. Keep it off for normal chat.</string>
+    <string name="translate_thinking_note">When on, the model reasons before translating, so replies take a few seconds longer — good for long, slang-heavy or unclear lines. Parameters are adapted automatically to the selected provider and model (DeepSeek, Qwen/SiliconFlow, Zhipu, Kimi, Doubao, SCNet, Ant Digital, OpenCode, OpenAI/Gemini/Groq, etc.). Models that cannot fully disable reasoning run at the lowest effort when this is off.</string>
     <string name="translate_thinking_effort_label">Thinking effort</string>
     <string name="translate_thinking_low">low (fast)</string>
+    <string name="translate_thinking_medium">medium (balanced)</string>
     <string name="translate_thinking_high">high (default)</string>
     <string name="translate_thinking_max">max (strongest, slowest)</string>
     <string name="translate_section_prompt">Translation prompt (advanced)</string>

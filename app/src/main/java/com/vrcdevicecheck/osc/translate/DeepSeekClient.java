@@ -14,7 +14,11 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.Charset;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 云端 API 客户端（纯 HttpURLConnection，不引入第三方网络库）。
@@ -36,6 +40,14 @@ public final class DeepSeekClient {
     private static final int READ_TIMEOUT_THINKING_MS = 120000;
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String USER_AGENT = "VRCDI-Android";
+    /** OpenCode Go 网关要求的会话标识（进程内稳定即可） */
+    private static final String OPENCODE_SESSION = "vrcdi-" + UUID.randomUUID();
+    /**
+     * 思考参数风格探测结果缓存：key = providerId|model，value = 生效的 ThinkingAdapter 风格。
+     * 只有第一个候选被 400 拒绝、换后面候选成功后才会写入，进程重启后重新探测。
+     */
+    private static final ConcurrentHashMap<String, Integer> THINKING_STYLE_CACHE =
+            new ConcurrentHashMap<String, Integer>();
 
     // 错误分类（上层按分类给多语言文案）
     public static final int ERR_NO_KEY = 0;
@@ -242,6 +254,11 @@ public final class DeepSeekClient {
         }
     }
 
+    /**
+     * OpenAI Chat Completions 协议：按「服务商 + 模型」自动选思考参数风格。
+     * 静态判断的主选在第一个；如果服务端返回 400 参数错误（例如不认识 thinking 字段），
+     * 自动换候选列表里的下一种并记住（进程内），下次直接命中。
+     */
     private static String translateChat(TranslateProvider p, String baseUrl, String model,
                                         String key, String text,
                                         String srcCode, String dstCode, boolean forward,
@@ -251,21 +268,114 @@ public final class DeepSeekClient {
         if (base.isEmpty()) {
             throw new ApiException(ERR_BAD_RESPONSE, "base url missing");
         }
-        String useModel = model == null ? "" : model.trim();
-        if (useModel.isEmpty()) useModel = p.model;
-        if (useModel.isEmpty()) {
+        final String useModel = model == null ? "" : model.trim();
+        String finalModel = useModel.isEmpty() ? p.model : useModel;
+        if (finalModel == null || finalModel.isEmpty()) {
             throw new ApiException(ERR_BAD_RESPONSE, "model missing");
         }
-        String url = base + "/chat/completions";
-        String system = buildSystemPrompt(srcCode, dstCode, forward, customPrompt);
-        boolean thinking = thinkingEnabled && p.supportsThinking();
-        int readTimeout = thinking ? READ_TIMEOUT_THINKING_MS : READ_TIMEOUT_MS;
+        final String modelId = finalModel;
+        final String url = base + "/chat/completions";
+        final String system = buildSystemPrompt(srcCode, dstCode, forward, customPrompt);
 
+        List<Integer> candidates = ThinkingAdapter.candidates(p, modelId);
+        String cacheKey = p.id + "|" + modelId;
+        Integer learned = THINKING_STYLE_CACHE.get(cacheKey);
+        int firstStyle = candidates.isEmpty() ? ThinkingAdapter.STYLE_NONE : candidates.get(0);
+        if (learned != null && candidates.size() > 1 && !learned.equals(firstStyle)) {
+            List<Integer> reordered = new ArrayList<Integer>(candidates.size());
+            reordered.add(learned);
+            for (Integer s : candidates) {
+                if (!s.equals(learned)) reordered.add(s);
+            }
+            candidates = reordered;
+        }
+        if (candidates.isEmpty()) candidates.add(ThinkingAdapter.STYLE_NONE);
+
+        ApiException lastError = null;
+        for (int i = 0; i < candidates.size(); i++) {
+            final int style = candidates.get(i);
+            final boolean last = (i == candidates.size() - 1);
+            final boolean slow = thinkingEnabled && style != ThinkingAdapter.STYLE_NONE;
+            try {
+                JSONObject reqBody;
+                try {
+                    reqBody = buildChatBody(modelId, system, text.trim(), thinkingEnabled, thinkingEffort, style);
+                } catch (JSONException je) {
+                    throw new ApiException(ERR_UNKNOWN, "build request: " + je.getMessage());
+                }
+                String respBody = postChat(url, key, p, reqBody, slow);
+                if (!Integer.valueOf(style).equals(Integer.valueOf(candidates.get(0)))) {
+                    THINKING_STYLE_CACHE.put(cacheKey, Integer.valueOf(style));
+                }
+                try {
+                    JSONObject json = new JSONObject(respBody);
+                    JSONArray choices = json.optJSONArray("choices");
+                    if (choices == null || choices.length() == 0) {
+                        throw new ApiException(ERR_BAD_RESPONSE, "no choices");
+                    }
+                    JSONObject message = choices.getJSONObject(0).optJSONObject("message");
+                    String content = message == null ? "" : message.optString("content", "");
+                    String cleaned = cleanTranslation(content);
+                    if (cleaned.isEmpty()) {
+                        throw new ApiException(ERR_EMPTY, "empty translation");
+                    }
+                    return cleaned;
+                } catch (JSONException e) {
+                    throw new ApiException(ERR_BAD_RESPONSE, "chat json: " + trimDetail(respBody));
+                }
+            } catch (ApiException e) {
+                lastError = e;
+                boolean paramError = (e.httpCode == 400 || e.httpCode == 422)
+                        && looksLikeUnsupportedParam(e.detail);
+                if (!last && paramError) {
+                    // 这个字段服务端不认，换下一种风格重试（会记住成功的那一种）
+                    continue;
+                }
+                throw e;
+            }
+        }
+        throw lastError != null ? lastError : new ApiException(ERR_UNKNOWN, "translate failed");
+    }
+
+    /** 构造请求体（含按风格生成的思考字段） */
+    static JSONObject buildChatBody(String modelId, String system, String text,
+                                    boolean thinkingEnabled, String thinkingEffort, int style)
+            throws JSONException {
+        JSONObject body = new JSONObject();
+        body.put("model", modelId);
+        ThinkingAdapter.Patch patch = ThinkingAdapter.patch(style, thinkingEnabled, thinkingEffort);
+        if (patch.thinkingType != null) {
+            JSONObject thinkingObj = new JSONObject();
+            thinkingObj.put("type", patch.thinkingType);
+            body.put("thinking", thinkingObj);
+        }
+        if (patch.enableThinking != null) body.put("enable_thinking", patch.enableThinking.booleanValue());
+        if (patch.reasoningEffort != null) body.put("reasoning_effort", patch.reasoningEffort);
+        body.put("stream", false);
+        body.put("temperature", 0.2);
+
+        JSONArray messages = new JSONArray();
+        JSONObject sys = new JSONObject();
+        sys.put("role", "system");
+        sys.put("content", system);
+        messages.put(sys);
+        JSONObject user = new JSONObject();
+        user.put("role", "user");
+        user.put("content", text);
+        messages.put(user);
+        body.put("messages", messages);
+        return body;
+    }
+
+    /** 发一次 POST /chat/completions，非 200 抛 ApiException（带 httpCode 与响应详情） */
+    private static String postChat(String url, String key, TranslateProvider p,
+                                   JSONObject body, boolean longTimeout) throws ApiException {
         HttpURLConnection conn = null;
+        byte[] payload = body.toString().getBytes(UTF8);
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(readTimeout);
+            conn.setReadTimeout(longTimeout ? READ_TIMEOUT_THINKING_MS : READ_TIMEOUT_MS);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setUseCaches(false);
@@ -273,37 +383,10 @@ public final class DeepSeekClient {
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("User-Agent", USER_AGENT);
-
-            JSONObject body = new JSONObject();
-            body.put("model", useModel);
-            if (p.thinkingOff) {
-                // DeepSeek：默认不思考（thinking.type=disabled）；开启后才带 reasoning_effort
-                JSONObject thinkingObj = new JSONObject();
-                thinkingObj.put("type", thinking ? "enabled" : "disabled");
-                body.put("thinking", thinkingObj);
-                if (thinking) body.put("reasoning_effort", normalizeThinkingEffort(thinkingEffort));
-            } else if (thinking) {
-                // 自定义 OpenAI 兼容服务商：只在用户显式开启时才带思考字段
-                JSONObject thinkingObj = new JSONObject();
-                thinkingObj.put("type", "enabled");
-                body.put("thinking", thinkingObj);
-                body.put("reasoning_effort", normalizeThinkingEffort(thinkingEffort));
+            // OpenCode Go 网关要求客户端带稳定会话 ID，便于路由与提示词缓存
+            if (p != null && "opencode".equals(p.keyId)) {
+                conn.setRequestProperty("x-opencode-session", OPENCODE_SESSION);
             }
-            body.put("stream", false);
-            body.put("temperature", 0.2);
-
-            JSONArray messages = new JSONArray();
-            JSONObject sys = new JSONObject();
-            sys.put("role", "system");
-            sys.put("content", system);
-            messages.put(sys);
-            JSONObject user = new JSONObject();
-            user.put("role", "user");
-            user.put("content", text.trim());
-            messages.put(user);
-            body.put("messages", messages);
-
-            byte[] payload = body.toString().getBytes(UTF8);
             conn.setFixedLengthStreamingMode(payload.length);
             OutputStream out = conn.getOutputStream();
             out.write(payload);
@@ -315,35 +398,30 @@ public final class DeepSeekClient {
             if (code != HttpURLConnection.HTTP_OK) {
                 throw httpError(code, respBody, false);
             }
-            try {
-                JSONObject json = new JSONObject(respBody);
-                JSONArray choices = json.optJSONArray("choices");
-                if (choices == null || choices.length() == 0) {
-                    throw new ApiException(ERR_BAD_RESPONSE, "no choices");
-                }
-                JSONObject message = choices.getJSONObject(0).optJSONObject("message");
-                String content = message == null ? "" : message.optString("content", "");
-                String cleaned = cleanTranslation(content);
-                if (cleaned.isEmpty()) {
-                    throw new ApiException(ERR_EMPTY, "empty translation");
-                }
-                return cleaned;
-            } catch (JSONException e) {
-                throw new ApiException(ERR_BAD_RESPONSE, "chat json: " + trimDetail(respBody));
-            }
+            return respBody;
         } catch (ApiException e) {
             throw e;
         } catch (SocketTimeoutException e) {
             throw new ApiException(ERR_TIMEOUT, "translate timeout");
         } catch (IOException e) {
             throw new ApiException(ERR_NETWORK, e.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(e.getMessage())));
-        } catch (JSONException e) {
-            throw new ApiException(ERR_UNKNOWN, "build request: " + e.getMessage());
         } catch (Throwable t) {
             throw new ApiException(ERR_UNKNOWN, t.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(t.getMessage())));
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    /** 400 响应是否属于“不认识某个思考参数/取值”的情况（命中才值得换下一种风格重试） */
+    static boolean looksLikeUnsupportedParam(String detail) {
+        if (detail == null || detail.isEmpty()) return false;
+        String d = detail.toLowerCase(Locale.US);
+        return d.contains("thinking") || d.contains("reasoning") || d.contains("enable_thinking")
+                || d.contains("invalid parameter") || d.contains("invalid_param")
+                || d.contains("invalid value") || d.contains("unknown field")
+                || d.contains("extra fields") || d.contains("unrecognized")
+                || d.contains("unsupported") || d.contains("not support")
+                || d.contains("参数") || d.contains("不支持");
     }
 
     /** DeepL 专有协议（免费 Key 以 :fx 结尾，走 api-free.deepl.com） */
@@ -978,11 +1056,9 @@ public final class DeepSeekClient {
         return TranslateSettings.promptLanguageName(srcCode);
     }
 
-    /** DeepSeek 思考强度只接受 low / high / max，其它值按默认 high */
+    /** 思考强度只接受 low / medium / high / max，其它值按默认 high；各平台的映射见 ThinkingAdapter */
     public static String normalizeThinkingEffort(String effort) {
-        String e = effort == null ? "" : effort.trim().toLowerCase(Locale.US);
-        if ("low".equals(e) || "high".equals(e) || "max".equals(e)) return e;
-        return TranslateSettings.DEFAULT_THINKING_EFFORT;
+        return ThinkingAdapter.normalizeEffort(effort);
     }
 
     /** 清掉模型偶尔带出来的引号、代码块、前缀、多余空白 */

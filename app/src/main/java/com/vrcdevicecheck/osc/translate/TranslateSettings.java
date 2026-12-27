@@ -60,10 +60,10 @@ public class TranslateSettings {
     private static final String KEY_PROMPT_FORWARD = "translate_prompt_forward";
     private static final String KEY_PROMPT_REVERSE = "translate_prompt_reverse";
 
-    /** 思考强度可选值（DeepSeek 的 reasoning_effort），顺序即界面顺序 */
-    public static final String[] THINKING_EFFORTS = {"low", "high", "max"};
-    /** 默认思考强度（DeepSeek 默认 high） */
-    public static final String DEFAULT_THINKING_EFFORT = "high";
+    /** 思考强度可选值（通用四档，各平台不支持的档位会自动映射，见 ThinkingAdapter），顺序即界面顺序 */
+    public static final String[] THINKING_EFFORTS = ThinkingAdapter.EFFORTS;
+    /** 默认思考强度（对应各平台的 high：DeepSeek/GLM/Kimi 的默认推荐档，OpenAI/Gemini 的中间偏高档） */
+    public static final String DEFAULT_THINKING_EFFORT = ThinkingAdapter.DEFAULT_EFFORT;
 
     /** 触发方式：点按自动断句 */
     public static final int TRIGGER_AUTO = 0;

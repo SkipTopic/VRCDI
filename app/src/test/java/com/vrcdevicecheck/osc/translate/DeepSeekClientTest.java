@@ -54,9 +54,20 @@ public class DeepSeekClientTest {
     @Test
     public void thinkingEffortNormalization() {
         assertEquals("low", DeepSeekClient.normalizeThinkingEffort("LOW"));
+        assertEquals("medium", DeepSeekClient.normalizeThinkingEffort("Medium"));
         assertEquals("high", DeepSeekClient.normalizeThinkingEffort("bogus"));
         assertEquals("high", DeepSeekClient.normalizeThinkingEffort(null));
         assertEquals("max", DeepSeekClient.normalizeThinkingEffort(" max "));
+    }
+
+    @Test
+    public void unsupportedParamDetection() {
+        assertTrue(DeepSeekClient.looksLikeUnsupportedParam("{\"error\":{\"message\":\"Unrecognized request argument: thinking\"}}"));
+        assertTrue(DeepSeekClient.looksLikeUnsupportedParam("{\"error\":{\"message\":\"invalid_request_error: unsupported parameter reasoning_effort\"}}"));
+        assertTrue(DeepSeekClient.looksLikeUnsupportedParam("未知参数 thinking"));
+        assertFalse(DeepSeekClient.looksLikeUnsupportedParam("{\"error\":{\"message\":\"Model Not Exist\"}}"));
+        assertFalse(DeepSeekClient.looksLikeUnsupportedParam(""));
+        assertFalse(DeepSeekClient.looksLikeUnsupportedParam(null));
     }
 
     @Test

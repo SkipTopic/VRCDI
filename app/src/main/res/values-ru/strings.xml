@@ -720,9 +720,10 @@
     <string name="translate_fallback_asr">При ошибке распознавания речи использовать резерв DeepSeek</string>
     <string name="translate_fallback_need_key">Для резерва нужен ключ DeepSeek. Сначала введите его</string>
     <string name="translate_thinking_switch">Режим размышления (медленнее, но точнее на сложных фразах; по умолчанию выкл.)</string>
-    <string name="translate_thinking_note">Если включено, модель сначала рассуждает, а затем переводит, поэтому ответ приходит на несколько секунд позже. Полезно для длинных фраз, сленга и неразборчивой речи. Действует только для DeepSeek и «пользовательского (OpenAI-совместимого)» сервиса. Для обычного общения лучше держать выключенным.</string>
+    <string name="translate_thinking_note">Если включено, модель сначала рассуждает, а затем переводит, поэтому ответ приходит на несколько секунд позже. Полезно для длинных фраз, сленга и неразборчивой речи. Параметры автоматически подбираются под выбранный сервис и модель (DeepSeek, Qwen/SiliconFlow, Zhipu, Kimi, Doubao, SCNet, Ant Digital, OpenCode, OpenAI/Gemini/Groq и др.). Модели, у которых нельзя полностью отключить рассуждения, при выключенном режиме работают на минимальном уровне.</string>
     <string name="translate_thinking_effort_label">Глубина размышления</string>
     <string name="translate_thinking_low">low (быстро)</string>
+    <string name="translate_thinking_medium">medium (сбалансированно)</string>
     <string name="translate_thinking_high">high (по умолчанию)</string>
     <string name="translate_thinking_max">max (максимум, медленнее всего)</string>
     <string name="translate_section_prompt">Промпт перевода (дополнительно)</string>

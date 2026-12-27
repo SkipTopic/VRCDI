@@ -895,8 +895,8 @@ public class TranslateSettingsActivity extends BaseActivity {
             panel.thinkingRow.addView(effortLabel, weightWrap(1f));
 
             panel.thinkingEffortSpinner = new Spinner(this);
-            int[] effortLabels = {R.string.translate_thinking_low, R.string.translate_thinking_high,
-                    R.string.translate_thinking_max};
+            int[] effortLabels = {R.string.translate_thinking_low, R.string.translate_thinking_medium,
+                    R.string.translate_thinking_high, R.string.translate_thinking_max};
             String[] effortNames = new String[effortLabels.length];
             int selectedEffort = 0;
             String currentEffort = ts.getThinkingEffort();

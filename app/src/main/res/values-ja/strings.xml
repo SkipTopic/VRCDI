@@ -720,9 +720,10 @@
     <string name="translate_fallback_asr">音声認識に失敗したら DeepSeek 予備認識を使う</string>
     <string name="translate_fallback_need_key">予備手段には DeepSeek Key が必要です。先に入力してください</string>
     <string name="translate_thinking_switch">思考モード（遅くなりますが難しい文はより正確。既定はオフ）</string>
-    <string name="translate_thinking_note">オンにするとモデルが考えてから翻訳するため、返答が数秒遅くなります。長文・ネットスラング・聞き取りづらい文に向いています。DeepSeek と「カスタム（OpenAI 互換）」サービスのみ有効。普段の会話ではオフのままがおすすめです。</string>
+    <string name="translate_thinking_note">オンにするとモデルが考えてから翻訳するため、返答が数秒遅くなります。長文・ネットスラング・聞き取りづらい文に向いています。パラメータは選択したサービスとモデルに合わせて自動調整されます（DeepSeek、Qwen/SiliconFlow、Zhipu、Kimi、Doubao、SCNet、Ant Digital、OpenCode、OpenAI/Gemini/Groq など）。思考を完全に切れないモデルは、オフ時は最低段階で動作します。</string>
     <string name="translate_thinking_effort_label">思考の強さ</string>
     <string name="translate_thinking_low">low（速い）</string>
+    <string name="translate_thinking_medium">medium（バランス）</string>
     <string name="translate_thinking_high">high（既定）</string>
     <string name="translate_thinking_max">max（最強・最も遅い）</string>
     <string name="translate_section_prompt">翻訳プロンプト（詳細設定）</string>

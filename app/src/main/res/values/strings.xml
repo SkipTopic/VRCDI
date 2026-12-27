@@ -732,9 +732,10 @@
     <string name="translate_fallback_asr">语音识别失败时启用 DeepSeek 备用识别</string>
     <string name="translate_fallback_need_key">备用方案需要 DeepSeek Key，请先填写</string>
     <string name="translate_thinking_switch">思考模式（更慢，但难句翻得更准；默认关）</string>
-    <string name="translate_thinking_note">开启后模型先思考再翻译，回复会慢几秒，适合长句、梗或没说清楚的时候。仅对 DeepSeek 和「自定义（OpenAI 兼容）」服务商生效；日常聊天建议保持关闭。</string>
+    <string name="translate_thinking_note">开启后模型先思考再翻译，回复会慢几秒，适合长句、梗或没说清楚的时候。参数会按所选服务商和模型自动适配（DeepSeek、通义/硅基流动、智谱、Kimi、豆包、超算互联网、蚂蚁数科、OpenCode、OpenAI/Gemini/Groq 等）；不能彻底关闭思考的模型，关闭时会用最低档运行。</string>
     <string name="translate_thinking_effort_label">思考强度</string>
     <string name="translate_thinking_low">low（快）</string>
+    <string name="translate_thinking_medium">medium（均衡）</string>
     <string name="translate_thinking_high">high（默认）</string>
     <string name="translate_thinking_max">max（最强，最慢）</string>
     <string name="translate_section_prompt">翻译提示词（高级）</string>
