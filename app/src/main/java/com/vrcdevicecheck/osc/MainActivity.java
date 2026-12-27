@@ -300,7 +300,7 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable t) {
-            return "5.4.0 Canary";
+            return "6.3.4 Release";
         }
     }
 
@@ -1196,7 +1196,7 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         sb.append(getString(R.string.about_api, Build.VERSION.SDK_INT));
         device.setText(sb.toString());
 
-        String versionName = "5.4.0 Canary";
+        String versionName = "6.3.4 Release";
         int versionCode = 0;
         try {
             android.content.pm.PackageInfo info =

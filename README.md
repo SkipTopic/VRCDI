@@ -7,7 +7,7 @@
 VRCDI is a small pure-Java Android app: it reads CPU / GPU / RAM / battery and more through **Shizuku** (or Root, or with no privilege at all), assembles the fields you tick into a multi-line text, and sends it to VRChat over **UDP OSC** (`/chatbox/input`) so it shows up in the Chatbox above your avatar's head.
 
 - Package: `com.vrcdevicecheck.osc`
-- Version: `5.4.0 Canary (Build 461)` — codename **Salt-Thread**
+- Version: `6.3.4 Release (Build 555)` — codename **Mafuyu-Manliness**
 - Signing: from **4.9.0 Release** on, Beta and release builds share the release key. Builds from 4.4.4 Beta and earlier are debug-signed, so upgrading them requires an uninstall first (app data will be wiped).
 - Minimum: Android 10 (API 29)
 - Language: Java 8; the only third-party dependency is Shizuku
@@ -131,7 +131,7 @@ VRCDI is a small pure-Java Android app: it reads CPU / GPU / RAM / battery and m
 **Voice translate (multi-provider)**
 
 - Home card **Voice translate**: shows on/off state, the current ASR / translation providers and Chatbox display format (translation only / original + translation / original + multiple languages); includes a one-tap enable switch, a quick **Open floating mic** button and a link to the full settings.
-- Settings → **Voice translate**: choose the ASR (speech-to-text) and MT (translation) providers **independently from two drop-down lists** and enter their API keys (one key per vendor, stored on this device only). Custom OpenAI-compatible providers can be configured with a base URL and model name. Everything runs through cloud APIs; **no on-device model is deployed**.
+- Settings → **Voice translate**: choose the ASR (speech-to-text) and MT (translation) providers **independently from two drop-down lists** and enter their API keys (one key per vendor, stored on this device only). Custom OpenAI-compatible providers can be configured with a base URL and model name (the base URL must be `https://`). Everything runs through cloud APIs; **no on-device model is deployed**.
   - ASR: DeepSeek, SiliconFlow (SenseVoiceSmall, free model), Groq (Whisper, free tier), Microsoft Azure Speech F0 (5 audio hours/month free, key as `region:key`), OpenAI, custom.
   - Translation: DeepSeek, **Microsoft Translate free endpoint (no key)**, **MyMemory (no key, 5,000 chars/day; 50,000 with an email)**, Qwen (Alibaba Cloud Bailian), Zhipu GLM, SiliconFlow, Kimi (Moonshot), Volcengine Ark (Doubao), Groq, OpenAI, Google Gemini, DeepL (existing Free accounts: 500K chars/month; new accounts: Developer one-time 1M chars), **Microsoft Azure Translator F0 (2M chars/month free, key as `region:key`)**, **Baidu Translate** (Standard 50K chars/month free, 1M/month after personal verification, key as `AppID:secret`), custom.
 - **Multi-language Chatbox output**: choose translation only / original + translation / original + multiple languages. The default is original + translation (Chinese source + English). In multi-language mode you can tick English, Japanese, Korean and Russian; output is the original on line 1 followed by each selected language in the fixed order EN → JA → KO → RU, still capped at 144 characters / 9 lines (lines are truncated evenly with ellipsis when needed).

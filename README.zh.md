@@ -7,7 +7,7 @@
 VRCDI 是一个纯 Java 的 Android 小工具：通过 **Shizuku**（或 Root，或完全无特权）读取设备的 CPU / GPU / 内存 / 电量等信息，按你勾选的字段拼成多行文本，用 **UDP OSC** 的 `/chatbox/input` 发送给 VRChat，显示在聊天框（Chatbox）里。
 
 - 包名：`com.vrcdevicecheck.osc`
-- 当前版本：`5.4.0 Canary (Build 461)`，测试版代号 **Salt-Thread**
+- 当前版本：`6.3.4 Release (Build 555)`，开发代号 **Mafuyu-Manliness**
 - 签名：从 **4.9.0 Release** 起，Beta 与正式版统一使用发布私钥签名；4.4.4 Beta 及更早的安装包仍是 debug 签名，升级时需要先卸载（应用数据会清空）。
 - 最低系统：Android 10（API 29）
 - 语言：Java 8；唯一的第三方依赖是 Shizuku
@@ -130,7 +130,7 @@ VRCDI 是一个纯 Java 的 Android 小工具：通过 **Shizuku**（或 Root，
 **语音翻译（多服务商）**
 
 - 首页卡片「语音翻译」：显示是否开启、当前 ASR / 翻译服务商、Chatbox 显示格式（仅译文 / 原文 + 译文 / 原文 + 多语言），可一键启用或**打开悬浮麦克风**，并进入详细设置。
-- 设置 → **语音翻译**：ASR（语音转文字）和翻译（MT）**各自用下拉列表选服务商**、各填各的 Key（同一厂商共用一个 Key，只存本机）；还支持自定义 OpenAI 兼容服务商（填 Base URL 和模型名）。所有服务都是云端 API，**不做本地模型部署**。
+- 设置 → **语音翻译**：ASR（语音转文字）和翻译（MT）**各自用下拉列表选服务商**、各填各的 Key（同一厂商共用一个 Key，只存本机）；还支持自定义 OpenAI 兼容服务商（填 Base URL 和模型名，Base URL 必须为 `https://`）。所有服务都是云端 API，**不做本地模型部署**。
   - ASR 可选：DeepSeek、硅基流动 SiliconFlow（SenseVoiceSmall，免费模型）、Groq（Whisper，免费层）、微软 Azure 语音识别 F0（每月 5 小时免费，Key 填 `区域:Key`）、OpenAI、自定义。
   - 翻译可选：DeepSeek、**微软翻译（免费接口，免 Key）**、**MyMemory（免 Key，5,000 字符/天，填邮箱 50,000/天）**、通义千问、智谱 GLM、硅基流动、Kimi、火山方舟、Groq、OpenAI、Google Gemini、DeepL（老账户 Free 50 万字符/月；新账户为 Developer 一次性 100 万字符）、**微软 Azure 翻译 F0（每月 200 万字符免费，Key 填 `区域:Key`）**、**百度翻译**（标准版每月 5 万字符免费，个人认证 100 万/月，Key 填 `AppID:密钥`）、自定义。
 - **多国语言显示**：Chatbox 显示格式可选「仅译文 / 原文 + 译文 / 原文 + 多语言」。默认「原文 + 译文」（中文原文 + 英文）；选「原文 + 多语言」后可勾选英语、日语、韩语、俄语，输出为第一行原文（中文），其后按 英→日→韩→俄 固定顺序每行一种语言，总共仍受 Chatbox 144 字符 / 9 行限制（放不下时按行均分截断并加省略号）。

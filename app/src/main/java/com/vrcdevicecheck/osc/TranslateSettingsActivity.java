@@ -1282,8 +1282,9 @@ public class TranslateSettingsActivity extends BaseActivity {
                         cost = SystemClock.uptimeMillis() - start;
                         message = getString(R.string.translate_test_ok, translated, cost);
                     }
+                    // 隐私：不把识别/翻译文本写进可分享的日志
                     TranslateLog.i("UI", "connection test ok role=" + (panel.asr ? "asr" : "mt")
-                            + " provider=" + p.id + " in " + cost + "ms result=" + message);
+                            + " provider=" + p.id + " in " + cost + "ms");
                 } catch (DeepSeekClient.ApiException e) {
                     message = getString(R.string.translate_test_fail, TranslateErrors.apiError(TranslateSettingsActivity.this, e));
                     color = getColor(R.color.err);

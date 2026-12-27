@@ -154,7 +154,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         if (!running) {
             running = true;
             destroyed = false;
-            acquireWakeLock();
+            // 不在这里长持唤醒锁：只在真正录音/翻译/反向监听时持有，空闲时释放（见 updateWakeLock）
             if (overlay == null) {
                 overlay = new OverlayMicBall(this, settings, this);
             }
@@ -265,6 +265,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
             session = null;
             forwardRecording = false;
             forwardFinishPending = false;
+            updateWakeLock();
             restoreAfterCancel();
         }
     }
@@ -303,6 +304,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         logEnv("startForward");
         forwardRecording = true;
         forwardFinishPending = false;
+        updateWakeLock();
         // 反向监听和正向共用麦克风：先停掉反向，等正向结束后自动恢复
         boolean hadReverse = reverseActive || session != null;
         if (hadReverse) {
@@ -367,6 +369,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                     if (mode == MicSession.MODE_REVERSE) {
                         reverseActive = false;
                         session = null;
+                        updateWakeLock();
                         // 麦克风出错（被占用/权限没了）就别继续反向监听了，避免死循环报错
                         settings.setReverseOn(false);
                         if (overlay != null) overlay.setReverseChecked(false);
@@ -375,6 +378,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                         forwardRecording = false;
                         forwardFinishPending = false;
                         session = null;
+                        updateWakeLock();
                         showErrorTemporarily(mapMicError(code));
                         afterForwardEnd(true);
                     }
@@ -390,6 +394,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         forwardFinishPending = false;
         session = null;
         forwardProcessing = true;
+        updateWakeLock();
         renderState(OverlayMicBall.STATE_PROCESSING, str(R.string.translate_status_processing));
         executor.execute(new Runnable() {
             @Override
@@ -441,7 +446,8 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                 TranslateLog.i("Svc", "ASR request start provider=" + asrProvider.id);
                 String src = transcribeWithFallback(asrProvider, asrBase, asrModel, asrKey, wav);
                 tAsr = SystemClock.uptimeMillis();
-                TranslateLog.i("Svc", "ASR ok in " + (tAsr - tStart) + "ms, text(" + src.length() + ")=" + src);
+                // 隐私：日志只记长度，不写识别原文（调试日志会落入文件并可被分享）
+                TranslateLog.i("Svc", "ASR ok in " + (tAsr - tStart) + "ms, textLen=" + src.length());
 
                 List<String> dstLangCodes = new ArrayList<String>();
                 if (mode == TranslateSettings.MODE_MULTILINGUAL) {
@@ -454,7 +460,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                     String t = translateWithFallback(mtProvider, mtBase, mtModel, mtKey, src,
                             settings.getForwardSrc(), dstCode, true);
                     translations.add(t);
-                    TranslateLog.i("Svc", "translate ok lang=" + dstCode + " text(" + t.length() + ")=" + t);
+                    TranslateLog.i("Svc", "translate ok lang=" + dstCode + " textLen=" + t.length());
                 }
                 tTrans = SystemClock.uptimeMillis();
                 TranslateLog.i("Svc", "translate ok in " + (tTrans - tAsr) + "ms, langs=" + dstLangCodes.size());
@@ -467,8 +473,8 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                             mode == TranslateSettings.MODE_BILINGUAL);
                 }
                 String joined = joinTranslations(translations);
-                TranslateLog.i("Svc", "chatbox formatted len=" + ChatboxFormatter.codePointLength(formatted)
-                        + " text=" + formatted.replace("\n", "\\n"));
+                TranslateLog.i("Svc", "chatbox formatted len="
+                        + ChatboxFormatter.codePointLength(formatted));
                 TranslateHistory.add(false, src, joined);
 
                 if (ip == null || ip.trim().isEmpty()) {
@@ -511,6 +517,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
             public void run() {
                 if (destroyed) return;
                 forwardProcessing = false;
+                updateWakeLock();
                 if (fFailed) {
                     showErrorTemporarily(fError);
                     afterForwardEnd(true);
@@ -606,6 +613,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         MicSession s = new MicSession(this, MicSession.MODE_REVERSE, settings.getSensitivity(), micListener);
         session = s;
         reverseActive = true;
+        updateWakeLock();
         s.start();
         if (overlay != null) overlay.setReverseChecked(true);
         renderState(OverlayMicBall.STATE_REVERSE_ON, str(R.string.translate_status_reverse_listening));
@@ -618,6 +626,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
             session.stop();
             session = null;
         }
+        updateWakeLock();
     }
 
     private void submitReverse(final byte[] wav) {
@@ -654,6 +663,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         final int port = appSettings.getTargetPort();
         final boolean sound = appSettings.isNotificationSound();
         boolean failed = false;
+        boolean quotaExceeded = false;
         String error = null;
         String srcResult = null;
         String transResult = null;
@@ -661,6 +671,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         try {
             if (!settings.tryConsumeQuota()) {
                 failed = true;
+                quotaExceeded = true;
                 error = str(R.string.translate_err_quota, settings.getDailyLimit());
                 TranslateLog.w("Svc", "reverse quota exceeded");
             } else {
@@ -671,8 +682,10 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                 String trans = translateWithFallback(mtProvider, mtBase, mtModel, mtKey, src,
                         "auto", settings.getReverseDst(), false);
                 long tTrans = SystemClock.uptimeMillis();
-                TranslateLog.i("Svc", "reverse ok asr=" + (tAsr - tStart) + "ms src=" + src
-                        + " | trans=" + (tTrans - tAsr) + "ms dst=" + trans);
+                TranslateLog.i("Svc", "reverse ok asr=" + (tAsr - tStart) + "ms srcLen="
+                        + (src == null ? 0 : src.length()) + " trans=" + (tTrans - tAsr)
+                        + "ms dstLen=" + (trans == null ? 0 : trans.length())
+                        + " dstCode=" + settings.getReverseDst());
                 TranslateHistory.add(true, src, trans);
                 srcResult = src;
                 transResult = trans;
@@ -707,6 +720,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         }
 
         final boolean fFailed = failed;
+        final boolean fQuota = quotaExceeded;
         final String fError = error;
         final String fTrans = transResult;
         main.post(new Runnable() {
@@ -714,8 +728,17 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
             public void run() {
                 if (destroyed) return;
                 if (overlay != null) overlay.renderHistory();
+                if (fQuota) {
+                    // 额度用尽：关掉反向监听并记住开关状态，别让麦克风一直开着重复报错
+                    settings.setReverseOn(false);
+                    if (overlay != null) overlay.setReverseChecked(false);
+                    stopReverseSession();
+                }
                 if (forwardRecording || forwardProcessing) return; // 正向优先，不抢状态
-                if (fFailed) {
+                if (fQuota) {
+                    updateOverlayIdle();
+                    showErrorTemporarily(fError);
+                } else if (fFailed) {
                     showErrorTemporarily(fError);
                 } else if (reverseActive) {
                     renderState(OverlayMicBall.STATE_REVERSE_ON,
@@ -941,6 +964,17 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
     }
 
     // ---------------- 保活与环境日志 ----------------
+
+    /**
+     * 按当前状态申请/释放 PARTIAL_WAKE_LOCK：
+     * 只在正向录音、正向识别处理中或反向监听中持锁；空闲时立刻释放，避免悬浮球挂着就整夜不睡。
+     * 必须由持有这些状态字段的同一线程（主线程）调用。
+     */
+    private void updateWakeLock() {
+        boolean need = running && (forwardRecording || forwardProcessing || reverseActive);
+        if (need) acquireWakeLock();
+        else releaseWakeLock();
+    }
 
     private void acquireWakeLock() {
         try {

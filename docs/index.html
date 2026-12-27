@@ -23,9 +23,9 @@
   "description": "通过 Shizuku / Root 读取安卓设备的 CPU、GPU、内存、电量与前台应用，用 OSC 发送到 VRChat 的 Chatbox。",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Android 10+",
-  "softwareVersion": "5.2.1 Beta3.1",
+  "softwareVersion": "6.3.4 Release",
   "url": "https://wanliustudio.github.io/VRCDI/",
-  "downloadUrl": "https://github.com/WanliuStudio/VRCDI/releases/download/5.2.1-Beta3.1/VRCDI-5.2.1-beta3.1.apk",
+  "downloadUrl": "https://github.com/WanliuStudio/VRCDI/releases/download/6.3.4-Release/VRCDI-6.3.4-release.apk",
   "codeRepository": "https://github.com/WanliuStudio/VRCDI",
   "sameAs": [
     "https://github.com/WanliuStudio/VRCDI",
@@ -446,20 +446,20 @@
       <span>Android 10+</span>
       <span>纯 Java · 无 AndroidX 界面</span>
       <span>Shizuku / Root / 免授权</span>
-      <span id="badge-version">5.2.1 Beta3.1 (Build 442)</span>
+      <span id="badge-version">6.3.4 Release (Build 555)</span>
     </div>
 
     <div class="channel" id="channel-switch">
       <span class="channel-label" id="channel-label">下载版本</span>
-      <button type="button" class="channel-btn" data-channel="stable">正式版</button>
-      <button type="button" class="channel-btn active" data-channel="beta">测试版</button>
+      <button type="button" class="channel-btn active" data-channel="stable">正式版</button>
+      <button type="button" class="channel-btn" data-channel="beta">测试版</button>
     </div>
 
     <div class="actions">
-      <a class="btn primary" id="dl-gitee" href="https://gitee.com/WanliuStudio/VRCDI/releases/download/5.2.1-Beta3.1/VRCDI-5.2.1-beta3.1.apk" target="_blank" rel="noopener">
+      <a class="btn primary" id="dl-gitee" href="https://gitee.com/WanliuStudio/VRCDI/releases/download/6.3.4-Release/VRCDI-6.3.4-release.apk" target="_blank" rel="noopener">
         国内下载 <small>Gitee</small>
       </a>
-      <a class="btn" id="dl-github" href="https://github.com/WanliuStudio/VRCDI/releases/download/5.2.1-Beta3.1/VRCDI-5.2.1-beta3.1.apk" target="_blank" rel="noopener">
+      <a class="btn" id="dl-github" href="https://github.com/WanliuStudio/VRCDI/releases/download/6.3.4-Release/VRCDI-6.3.4-release.apk" target="_blank" rel="noopener">
         GitHub 下载 <small>Releases</small>
       </a>
     </div>
@@ -674,10 +674,10 @@
    */
   const CONFIG = {
     stable: {
-      version: '4.9.0 Release (Build 420)',
-      sha256: '1c3a8558cb81ce1cc8b1a305a5c5fa50957ef13e1b216e46202e564d30413ed3',
-      gitee: 'https://gitee.com/WanliuStudio/VRCDI/releases/download/4.9.0-Release/VRCDI-4.9.0-release.apk',
-      github: 'https://github.com/WanliuStudio/VRCDI/releases/download/4.9.0-Release/VRCDI-4.9.0-release.apk'
+      version: '6.3.4 Release (Build 555)',
+      sha256: 'ddeab3c74391ed2b1f5f9770f5b80f2ba0f9208b45608ec2d98567afe2a7c646',
+      gitee: 'https://gitee.com/WanliuStudio/VRCDI/releases/download/6.3.4-Release/VRCDI-6.3.4-release.apk',
+      github: 'https://github.com/WanliuStudio/VRCDI/releases/download/6.3.4-Release/VRCDI-6.3.4-release.apk'
     },
     beta: {
       version: '5.2.1 Beta3.1 (Build 442)',
@@ -685,7 +685,7 @@
       gitee: 'https://gitee.com/WanliuStudio/VRCDI/releases/download/5.2.1-Beta3.1/VRCDI-5.2.1-beta3.1.apk',
       github: 'https://github.com/WanliuStudio/VRCDI/releases/download/5.2.1-Beta3.1/VRCDI-5.2.1-beta3.1.apk'
     },
-    defaultChannel: 'beta',
+    defaultChannel: 'stable',
     giteeRepo: 'https://gitee.com/WanliuStudio/VRCDI',
     githubRepo: 'https://github.com/WanliuStudio/VRCDI',
     releases: 'https://github.com/WanliuStudio/VRCDI/releases'
@@ -712,19 +712,13 @@
     document.querySelectorAll('.channel-btn').forEach(function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-channel') === channel);
     });
-    try { localStorage.setItem('vrcdi_channel', channel); } catch (e) { }
   }
 
   window.vrcdiRefreshChannel = function () { applyChannel(currentChannel); };
 
   (function () {
-    let saved = null;
-    try { saved = localStorage.getItem('vrcdi_channel'); } catch (e) { }
-    if ((saved === 'stable' || saved === 'beta') && CONFIG[saved]) {
-      currentChannel = saved;
-    } else {
-      currentChannel = CONFIG.defaultChannel;
-    }
+    // 每次访问都默认展示正式版；不读取上次选择，避免旧缓存把默认值改回测试版
+    currentChannel = CONFIG.defaultChannel;
     applyChannel(currentChannel);
 
     document.querySelectorAll('.channel-btn').forEach(function (btn) {

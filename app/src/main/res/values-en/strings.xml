@@ -396,6 +396,8 @@
     <string name="update_install_permission_hint">APK downloaded. Allow \"Install unknown apps\"; installation starts automatically when you return.</string>
     <string name="join_us">Join us</string>
     <string name="join_us_ok">Got it</string>
+    <string name="join_qq_copied">QQ group number copied: %1$s</string>
+    <string name="join_qq_copy_failed">Copy failed, please note the number down manually</string>
     <string name="auto_update_prompt_title">Automatic update check</string>
     <string name="auto_update_prompt_message">Enable automatic update checks?\nWhen enabled, the app silently checks for new versions on launch and only shows a dialog when an update is available.</string>
     <string name="auto_update_enable">Enable</string>
@@ -611,7 +613,7 @@
     <string name="translate_testing">Testing…</string>
     <string name="translate_test_ok">Connected: %1$s (took %2$d ms)</string>
     <string name="translate_test_fail">Test failed: %1$s</string>
-    <string name="translate_key_local_note">Keys are stored only on this device and are never sent to any third-party server. Audio is sent to the providers you selected above for transcription and translation; recordings are not saved.</string>
+    <string name="translate_key_local_note">Keys are stored only on this device and are used only to call the providers you selected above. Audio is sent to those providers for transcription and translation; recordings are not saved.</string>
     <string name="translate_key_saved">Key saved</string>
     <string name="translate_section_switch">Switch</string>
     <string name="translate_enable_switch">Enable voice translate (show floating mic ball)</string>
@@ -713,7 +715,7 @@
     <string name="translate_model_hint">Leave empty to use default: %1$s</string>
     <string name="translate_model_required_hint">Model name (required, e.g. whisper-1)</string>
     <string name="translate_base_label">Base URL</string>
-    <string name="translate_base_hint">e.g. https://api.example.com/v1</string>
+    <string name="translate_base_hint">e.g. https://api.example.com/v1 (must be https://)</string>
     <string name="translate_test_asr_ok">Connected (took %1$d ms)</string>
     <string name="translate_test_asr_ok_text">Connected (took %1$d ms, heard: %2$s)</string>
     <string name="translate_err_provider_incomplete">Provider is incomplete: check the API key (some providers use region:key or AppID:secret), model name and base URL</string>

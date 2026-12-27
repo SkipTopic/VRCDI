@@ -396,6 +396,8 @@
     <string name="update_install_permission_hint">安装包已下载，请允许「安装未知应用」，返回后会自动安装</string>
     <string name="join_us">加入我们</string>
     <string name="join_us_ok">知道了</string>
+    <string name="join_qq_copied">已复制 QQ 群号：%1$s</string>
+    <string name="join_qq_copy_failed">复制失败，请手动记下群号</string>
     <string name="auto_update_prompt_title">自动检查更新</string>
     <string name="auto_update_prompt_message">是否开启自动检查更新？\n开启后每次打开应用都会静默检查新版本，发现更新时才会弹窗提示。</string>
     <string name="auto_update_enable">开启</string>
@@ -613,7 +615,7 @@
     <string name="translate_testing">正在测试…</string>
     <string name="translate_test_ok">连接成功：%1$s（耗时 %2$d ms）</string>
     <string name="translate_test_fail">测试失败：%1$s</string>
-    <string name="translate_key_local_note">Key 只保存在本机，不会上传到任何第三方服务器；录音会发送到你在上面选择的服务商做识别与翻译，不会保存录音文件。</string>
+    <string name="translate_key_local_note">Key 只保存在本机，仅用于向你在上面选择的服务商发起请求；录音会发送到该服务商做识别与翻译，不会保存录音文件。</string>
     <string name="translate_key_saved">Key 已保存</string>
     <string name="translate_section_switch">开关</string>
     <string name="translate_enable_switch">启用语音翻译（显示悬浮麦克风球）</string>
@@ -715,7 +717,7 @@
     <string name="translate_model_hint">留空用默认模型：%1$s</string>
     <string name="translate_model_required_hint">模型名（必填，如 whisper-1）</string>
     <string name="translate_base_label">接口地址 Base URL</string>
-    <string name="translate_base_hint">例如 https://api.example.com/v1</string>
+    <string name="translate_base_hint">例如 https://api.example.com/v1（必须是 https://）</string>
     <string name="translate_test_asr_ok">连接成功（耗时 %1$d ms）</string>
     <string name="translate_test_asr_ok_text">连接成功（耗时 %1$d ms，识别结果：%2$s）</string>
     <string name="translate_err_provider_incomplete">服务商配置不完整：请检查 API Key（部分服务商格式为 区域:Key 或 AppID:密钥）、模型名和 Base URL</string>

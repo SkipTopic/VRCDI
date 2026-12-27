@@ -249,7 +249,9 @@ public class TranslateSettings {
         if (p.usesModel && effectiveModel(p).isEmpty()) return false;
         String base = effectiveBaseUrl(p);
         if (base.isEmpty()) return false;
-        return base.startsWith("http://") || base.startsWith("https://");
+        // Android 9+ 默认禁止明文 HTTP（Manifest 也没有放开 usesCleartextTraffic）。
+        // 只接受 HTTPS，避免「配置校验通过、请求却必然报 Cleartext HTTP traffic not permitted」。
+        return base.startsWith("https://");
     }
 
     /** 这些服务商的 Key 需要写成一个字段里的两段：region:key 或 appid:secret */

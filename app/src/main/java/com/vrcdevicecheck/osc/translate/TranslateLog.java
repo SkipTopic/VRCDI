@@ -18,7 +18,8 @@ import java.util.Locale;
  * - 内存环形缓冲最近 {@link #MAX_LINES} 行；
  * - 同时追加写本机文件 files/translate_debug.log（上限约 250 KB，超出自动裁剪旧内容）；
  * - 同时输出到 logcat（TAG 前缀 VRCDI-Tr-）；
- * - 绝不写 API Key、不保存录音。
+ * - 绝不写 API Key、不保存录音，也不写识别原文 / 译文内容（只写长度、耗时与错误信息），
+ *   因为设置页允许用户把这份日志分享给开发者排查问题。
  *
  * 设置页可以查看 / 复制 / 分享 / 清空。
  */
