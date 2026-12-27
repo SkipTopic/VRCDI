@@ -46,6 +46,20 @@ public class TranslateProviderTest {
     }
 
     @Test
+    public void onlyDeepSeekAndCustomMtSupportThinking() {
+        assertTrue(TranslateProvider.findMt("deepseek_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("custom_mt").supportsThinking());
+        assertFalse(TranslateProvider.findMt("openai_mt").supportsThinking());
+        assertFalse(TranslateProvider.findMt("msedge_mt").supportsThinking());
+        assertFalse(TranslateProvider.findMt("mymemory_mt").supportsThinking());
+        assertFalse(TranslateProvider.findMt("deepl_mt").supportsThinking());
+        assertFalse(TranslateProvider.findMt("baidu_mt").supportsThinking());
+        for (TranslateProvider p : TranslateProvider.ASR) {
+            assertFalse(p.id, p.supportsThinking());
+        }
+    }
+
+    @Test
     public void protocolsMatchRole() {
         for (TranslateProvider p : TranslateProvider.ASR) {
             assertTrue(p.id,

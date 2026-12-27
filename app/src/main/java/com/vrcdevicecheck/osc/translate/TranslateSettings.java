@@ -54,6 +54,17 @@ public class TranslateSettings {
     private static final String KEY_MT_FALLBACK = "translate_fallback_mt_on";
     private static final String KEY_ASR_FALLBACK = "translate_fallback_asr_on";
 
+    // AI 思考模式与自定义提示词
+    private static final String KEY_THINKING_ON = "translate_thinking_on";
+    private static final String KEY_THINKING_EFFORT = "translate_thinking_effort";
+    private static final String KEY_PROMPT_FORWARD = "translate_prompt_forward";
+    private static final String KEY_PROMPT_REVERSE = "translate_prompt_reverse";
+
+    /** 思考强度可选值（DeepSeek 的 reasoning_effort），顺序即界面顺序 */
+    public static final String[] THINKING_EFFORTS = {"low", "high", "max"};
+    /** 默认思考强度（DeepSeek 默认 high） */
+    public static final String DEFAULT_THINKING_EFFORT = "high";
+
     /** 触发方式：点按自动断句 */
     public static final int TRIGGER_AUTO = 0;
     /** 触发方式：按住说话、松手结束 */
@@ -396,6 +407,47 @@ public class TranslateSettings {
 
     public void setPauseReportDuringTranslate(boolean value) {
         sp.edit().putBoolean(KEY_PAUSE_REPORT, value).apply();
+    }
+
+    // ---------------- 思考模式与自定义提示词 ----------------
+
+    /** AI 翻译是否开启思考模式；默认关（更快、更省） */
+    public boolean isThinkingEnabled() {
+        return sp.getBoolean(KEY_THINKING_ON, false);
+    }
+
+    public void setThinkingEnabled(boolean value) {
+        sp.edit().putBoolean(KEY_THINKING_ON, value).apply();
+    }
+
+    /** 思考强度：low / high / max，默认 high；非法值回落到 high */
+    public String getThinkingEffort() {
+        String value = sp.getString(KEY_THINKING_EFFORT, DEFAULT_THINKING_EFFORT);
+        return DeepSeekClient.normalizeThinkingEffort(value);
+    }
+
+    public void setThinkingEffort(String effort) {
+        sp.edit().putString(KEY_THINKING_EFFORT, DeepSeekClient.normalizeThinkingEffort(effort)).apply();
+    }
+
+    /** 自定义正向提示词；空字符串表示用内置默认提示词 */
+    public String getForwardPrompt() {
+        String value = sp.getString(KEY_PROMPT_FORWARD, "");
+        return value == null ? "" : value.trim();
+    }
+
+    public void setForwardPrompt(String value) {
+        sp.edit().putString(KEY_PROMPT_FORWARD, value == null ? "" : value.trim()).apply();
+    }
+
+    /** 自定义反向提示词；空字符串表示用内置默认提示词 */
+    public String getReversePrompt() {
+        String value = sp.getString(KEY_PROMPT_REVERSE, "");
+        return value == null ? "" : value.trim();
+    }
+
+    public void setReversePrompt(String value) {
+        sp.edit().putString(KEY_PROMPT_REVERSE, value == null ? "" : value.trim()).apply();
     }
 
     /** 反向监听（外放拾音）开关；默认关，重启后保持上次选择 */

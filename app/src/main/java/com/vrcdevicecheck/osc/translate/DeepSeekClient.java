@@ -32,6 +32,8 @@ public final class DeepSeekClient {
 
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 45000;
+    /** 开启思考模式后模型要先推理再回答，读超时放宽（DeepSeek 思考档位 max 时可能明显变慢） */
+    private static final int READ_TIMEOUT_THINKING_MS = 120000;
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String USER_AGENT = "VRCDI-Android";
 
@@ -203,6 +205,22 @@ public final class DeepSeekClient {
     public static String translate(TranslateProvider p, String baseUrl, String model,
                                    String apiKey, String text,
                                    String srcCode, String dstCode, boolean forward) throws ApiException {
+        return translate(p, baseUrl, model, apiKey, text, srcCode, dstCode, forward,
+                false, null, null);
+    }
+
+    /**
+     * 带思考模式与自定义提示词的重载。
+     *
+     * @param thinkingEnabled 是否开启思考模式（默认关）。只对支持思考的服务商（DeepSeek / 自定义 OpenAI 兼容）生效
+     * @param thinkingEffort  思考强度 low / high / max（null 或非法值按 high）
+     * @param customPrompt    自定义系统提示词；空或 null 用内置默认提示词。支持 {source} / {target} 占位符
+     */
+    public static String translate(TranslateProvider p, String baseUrl, String model,
+                                   String apiKey, String text,
+                                   String srcCode, String dstCode, boolean forward,
+                                   boolean thinkingEnabled, String thinkingEffort,
+                                   String customPrompt) throws ApiException {
         if (text == null || text.trim().isEmpty()) {
             throw new ApiException(ERR_EMPTY, "empty input");
         }
@@ -219,13 +237,16 @@ public final class DeepSeekClient {
             case TranslateProvider.PROTO_BAIDU:
                 return translateBaidu(requireKey(apiKey), baseUrl, text, srcCode, dstCode);
             default:
-                return translateChat(p, baseUrl, model, requireKey(apiKey), text, srcCode, dstCode, forward);
+                return translateChat(p, baseUrl, model, requireKey(apiKey), text, srcCode, dstCode, forward,
+                        thinkingEnabled, thinkingEffort, customPrompt);
         }
     }
 
     private static String translateChat(TranslateProvider p, String baseUrl, String model,
                                         String key, String text,
-                                        String srcCode, String dstCode, boolean forward) throws ApiException {
+                                        String srcCode, String dstCode, boolean forward,
+                                        boolean thinkingEnabled, String thinkingEffort,
+                                        String customPrompt) throws ApiException {
         String base = normalizeBase(baseUrl);
         if (base.isEmpty()) {
             throw new ApiException(ERR_BAD_RESPONSE, "base url missing");
@@ -236,13 +257,15 @@ public final class DeepSeekClient {
             throw new ApiException(ERR_BAD_RESPONSE, "model missing");
         }
         String url = base + "/chat/completions";
-        String system = buildSystemPrompt(srcCode, dstCode, forward);
+        String system = buildSystemPrompt(srcCode, dstCode, forward, customPrompt);
+        boolean thinking = thinkingEnabled && p.supportsThinking();
+        int readTimeout = thinking ? READ_TIMEOUT_THINKING_MS : READ_TIMEOUT_MS;
 
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setReadTimeout(readTimeout);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setUseCaches(false);
@@ -254,9 +277,17 @@ public final class DeepSeekClient {
             JSONObject body = new JSONObject();
             body.put("model", useModel);
             if (p.thinkingOff) {
-                JSONObject thinking = new JSONObject();
-                thinking.put("type", "disabled");
-                body.put("thinking", thinking);
+                // DeepSeek：默认不思考（thinking.type=disabled）；开启后才带 reasoning_effort
+                JSONObject thinkingObj = new JSONObject();
+                thinkingObj.put("type", thinking ? "enabled" : "disabled");
+                body.put("thinking", thinkingObj);
+                if (thinking) body.put("reasoning_effort", normalizeThinkingEffort(thinkingEffort));
+            } else if (thinking) {
+                // 自定义 OpenAI 兼容服务商：只在用户显式开启时才带思考字段
+                JSONObject thinkingObj = new JSONObject();
+                thinkingObj.put("type", "enabled");
+                body.put("thinking", thinkingObj);
+                body.put("reasoning_effort", normalizeThinkingEffort(thinkingEffort));
             }
             body.put("stream", false);
             body.put("temperature", 0.2);
@@ -879,29 +910,79 @@ public final class DeepSeekClient {
 
     // ==================== 提示词与后处理 ====================
 
+    /** 自定义提示词里的占位符：{source} 源语言名，{target} 目标语言名 */
+    public static final String PROMPT_SOURCE_PLACEHOLDER = "{source}";
+    public static final String PROMPT_TARGET_PLACEHOLDER = "{target}";
+
+    /**
+     * 内置正向提示词（我说的话 → 外语，发到 Chatbox）。
+     * 这是用真实 DeepSeek API 多轮实测挑出来的版本：口语化、网络梗意译、容忍语音识别错字、限一行 110 字符。
+     * 设置页会把这段原文展示给用户直接改；改完存为自定义提示词。
+     */
+    public static final String DEFAULT_FORWARD_PROMPT =
+            "You are the live interpreter for a VRChat player chatting with players from around the world. "
+                    + "Translate the player's message into {target} for the in-game chatbox.\n\n"
+                    + "About the input:\n"
+                    + "- It is speech-to-text of casual spoken chat. It may contain homophone errors, wrong characters, missing punctuation or dropped words. "
+                    + "Translate what the speaker clearly meant, not the broken characters.\n"
+                    + "- If the message is already in {target}, just fix obvious capitalization and punctuation, or leave it as is. "
+                    + "Never answer the message or continue the conversation.\n\n"
+                    + "How to translate:\n"
+                    + "- Write like a native {target} player in a game lobby: casual, natural, contractions, no textbook grammar.\n"
+                    + "- Match the speaker's tone and intent - jokes, teasing, sarcasm, annoyance, excitement. Sarcasm must still sound sarcastic in {target}.\n"
+                    + "- Turn slang, memes and gaming expressions into the closest natural {target} equivalent "
+                    + "(e.g. 笑死我了 -> lmao, 破防了 -> I'm tilted, 卡关 -> stuck on a level, 社恐 -> socially awkward, 下饭 -> trash). "
+                    + "Never translate slang literally.\n"
+                    + "- Do not add anything that is not in the original: no extra laughter, no extra particles, no emoji, no commentary.\n"
+                    + "- Keep usernames, game titles, world names, acronyms (VRC, PC, FPS, Discord...) and English words the speaker used unchanged.\n\n"
+                    + "Output rules:\n"
+                    + "- Output only the translated text, in first person, as the player speaking.\n"
+                    + "- One single line, under 110 characters so it fits VRChat's chatbox. If it is too long, say it tighter rather than dropping the meaning.\n"
+                    + "- No quotes, no notes, no prefixes, no emoji.";
+
+    /** 内置反向提示词（游戏里别人的语音 → 我的语言，显示在手机悬浮窗） */
+    public static final String DEFAULT_REVERSE_PROMPT =
+            "You are the live interpreter for a Chinese VRChat player listening to other players in a game lobby. "
+                    + "The input is speech-to-text of their voice chat and may contain recognition errors, slang and missing punctuation. "
+                    + "Translate what they meant into {target}, the way a native {target} speaker would actually say it in a game lobby.\n\n"
+                    + "How to translate:\n"
+                    + "- Natural, casual spoken {target}, like young players really talk - not written or formal {target}.\n"
+                    + "- Turn the speaker's slang, memes and gaming terms into the closest natural {target} equivalent "
+                    + "(e.g. lmao -> 笑死, that was insane -> 太秀了, I'm lagging -> 我卡了). Never translate slang literally.\n"
+                    + "- Keep usernames, game titles, world names, acronyms and English words they used unchanged.\n"
+                    + "- If the input is already in {target}, just fix obvious punctuation, or leave it as is; do not answer it.\n\n"
+                    + "Output rules:\n"
+                    + "- Output only the translation, in first person.\n"
+                    + "- One single line, under 110 characters, so the player can read it at a glance.\n"
+                    + "- No quotes, no notes, no prefixes, no emoji.";
+
     public static String buildSystemPrompt(String srcCode, String dstCode, boolean forward) {
+        return buildSystemPrompt(srcCode, dstCode, forward, "");
+    }
+
+    /**
+     * 组装系统提示词：customPrompt 非空就用自定义的，否则用内置模板；两者都支持 {source} / {target} 占位符。
+     */
+    public static String buildSystemPrompt(String srcCode, String dstCode, boolean forward, String customPrompt) {
         String target = TranslateSettings.promptLanguageName(dstCode);
-        StringBuilder sb = new StringBuilder();
-        if (forward) {
-            sb.append("You are a real-time translation engine for VRChat chat. ")
-                    .append("Translate the user's message into ").append(target).append(".\n");
-        } else {
-            sb.append("You are a real-time translation engine for VRChat game voice chat captured by a phone microphone. ")
-                    .append("The input is an automatic speech recognition transcript and may contain errors or missing words. ")
-                    .append("Translate the user's message into ").append(target).append(".\n");
-        }
-        if (srcCode != null && !srcCode.isEmpty() && !"auto".equals(srcCode)) {
-            sb.append("The speaker's language is likely ")
-                    .append(TranslateSettings.promptLanguageName(srcCode)).append(".\n");
-        }
-        sb.append("Rules:\n")
-                .append("- Output ONLY the translation, with no quotes, no explanations, no emoji, no extra line breaks.\n")
-                .append("- Keep it natural and conversational, suitable for spoken chat.\n")
-                .append("- Prefer keeping the translation under 110 characters, because it will be shown in a VRChat chatbox.\n")
-                .append("- Keep names, user IDs, world names and gaming terms as they are.\n")
-                .append("- If the message is already in ").append(target)
-                .append(", return it lightly cleaned up; do not answer or continue the conversation.");
-        return sb.toString();
+        String template = forward ? DEFAULT_FORWARD_PROMPT : DEFAULT_REVERSE_PROMPT;
+        String custom = customPrompt == null ? "" : customPrompt.trim();
+        if (!custom.isEmpty()) template = custom;
+        return template.replace(PROMPT_TARGET_PLACEHOLDER, target)
+                .replace(PROMPT_SOURCE_PLACEHOLDER, promptSourceName(srcCode));
+    }
+
+    /** {source} 占位符的取值：指定了源语言就用语言名，自动检测就说 the speaker's language */
+    public static String promptSourceName(String srcCode) {
+        if (srcCode == null || srcCode.isEmpty() || "auto".equals(srcCode)) return "the speaker's language";
+        return TranslateSettings.promptLanguageName(srcCode);
+    }
+
+    /** DeepSeek 思考强度只接受 low / high / max，其它值按默认 high */
+    public static String normalizeThinkingEffort(String effort) {
+        String e = effort == null ? "" : effort.trim().toLowerCase(Locale.US);
+        if ("low".equals(e) || "high".equals(e) || "max".equals(e)) return e;
+        return TranslateSettings.DEFAULT_THINKING_EFFORT;
     }
 
     /** 清掉模型偶尔带出来的引号、代码块、前缀、多余空白 */

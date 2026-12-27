@@ -71,6 +71,8 @@ public class TranslateSettingsActivity extends BaseActivity {
     private EditText fallbackKeyInput;
     private CheckBox fallbackMtCheck;
     private CheckBox fallbackAsrCheck;
+    private EditText promptForwardInput;
+    private EditText promptReverseInput;
 
     private boolean syncingDeepSeekKey;
     private boolean suppressEnable;
@@ -431,6 +433,69 @@ public class TranslateSettingsActivity extends BaseActivity {
         root.addView(fallbackAsrCheck, topMargin(2));
         updateMultiLangVisibility();
 
+        // ---- 翻译提示词（高级） ----
+        root.addView(sectionTitle(R.string.translate_section_prompt), topMargin(16));
+
+        TextView promptNote = new TextView(this);
+        promptNote.setTextSize(12f);
+        promptNote.setTextColor(getColor(R.color.text_secondary));
+        promptNote.setLineSpacing(dp(2), 1f);
+        promptNote.setText(R.string.translate_prompt_note);
+        root.addView(promptNote, topMargin(2));
+
+        TextView promptForwardLabel = new TextView(this);
+        promptForwardLabel.setTextSize(12f);
+        promptForwardLabel.setTextColor(getColor(R.color.text_primary));
+        promptForwardLabel.setText(R.string.translate_prompt_forward_label);
+        root.addView(promptForwardLabel, topMargin(8));
+
+        promptForwardInput = new EditText(this);
+        promptForwardInput.setTextSize(12f);
+        promptForwardInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        promptForwardInput.setHorizontallyScrolling(false);
+        promptForwardInput.setMinLines(6);
+        promptForwardInput.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+        promptForwardInput.setText(promptDisplay(ts.getForwardPrompt(), DeepSeekClient.DEFAULT_FORWARD_PROMPT));
+        root.addView(promptForwardInput, matchWrap());
+
+        TextView promptReverseLabel = new TextView(this);
+        promptReverseLabel.setTextSize(12f);
+        promptReverseLabel.setTextColor(getColor(R.color.text_primary));
+        promptReverseLabel.setText(R.string.translate_prompt_reverse_label);
+        root.addView(promptReverseLabel, topMargin(8));
+
+        promptReverseInput = new EditText(this);
+        promptReverseInput.setTextSize(12f);
+        promptReverseInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        promptReverseInput.setHorizontallyScrolling(false);
+        promptReverseInput.setMinLines(5);
+        promptReverseInput.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+        promptReverseInput.setText(promptDisplay(ts.getReversePrompt(), DeepSeekClient.DEFAULT_REVERSE_PROMPT));
+        root.addView(promptReverseInput, matchWrap());
+
+        LinearLayout promptRow = new LinearLayout(this);
+        promptRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button savePrompt = new Button(this);
+        savePrompt.setText(R.string.translate_prompt_save);
+        savePrompt.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                savePrompts();
+            }
+        });
+        promptRow.addView(savePrompt, weightWrap(1f));
+
+        Button resetPrompt = new Button(this);
+        resetPrompt.setText(R.string.translate_prompt_reset);
+        resetPrompt.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                resetPrompts();
+            }
+        });
+        promptRow.addView(resetPrompt, weightWrap(1f));
+        root.addView(promptRow, topMargin(4));
+
         // ---- 每日额度 ----
         root.addView(sectionTitle(R.string.translate_section_quota), topMargin(16));
 
@@ -682,6 +747,11 @@ public class TranslateSettingsActivity extends BaseActivity {
         CheckBox showKey;
         Button saveButton;
         Button testButton;
+        // 思考模式（只有翻译面板、且当前服务商支持时显示）
+        CheckBox thinkingSwitch;
+        TextView thinkingNote;
+        LinearLayout thinkingRow;
+        Spinner thinkingEffortSpinner;
         String currentId;
         boolean testing;
         boolean suppress;
@@ -791,6 +861,71 @@ public class TranslateSettingsActivity extends BaseActivity {
         panel.baseInput.setHint(R.string.translate_base_hint);
         root.addView(panel.baseInput, matchWrap());
 
+        // 思考模式（只在翻译（MT）面板出现；当前服务商不支持时隐藏）
+        if (!asr) {
+            panel.thinkingSwitch = new CheckBox(this);
+            panel.thinkingSwitch.setText(R.string.translate_thinking_switch);
+            panel.thinkingSwitch.setTextSize(13f);
+            panel.thinkingSwitch.setChecked(ts.isThinkingEnabled());
+            panel.thinkingSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    if (panel.suppress) return;
+                    ts.setThinkingEnabled(isChecked);
+                    updateThinkingUi(panel);
+                    TranslateService.onSettingsChanged();
+                }
+            });
+            root.addView(panel.thinkingSwitch, topMargin(6));
+
+            panel.thinkingNote = new TextView(this);
+            panel.thinkingNote.setTextSize(11f);
+            panel.thinkingNote.setTextColor(getColor(R.color.text_secondary));
+            panel.thinkingNote.setLineSpacing(dp(2), 1f);
+            panel.thinkingNote.setText(R.string.translate_thinking_note);
+            root.addView(panel.thinkingNote, topMargin(2));
+
+            panel.thinkingRow = new LinearLayout(this);
+            panel.thinkingRow.setOrientation(LinearLayout.HORIZONTAL);
+            panel.thinkingRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            TextView effortLabel = new TextView(this);
+            effortLabel.setTextSize(12f);
+            effortLabel.setTextColor(getColor(R.color.text_primary));
+            effortLabel.setText(R.string.translate_thinking_effort_label);
+            panel.thinkingRow.addView(effortLabel, weightWrap(1f));
+
+            panel.thinkingEffortSpinner = new Spinner(this);
+            int[] effortLabels = {R.string.translate_thinking_low, R.string.translate_thinking_high,
+                    R.string.translate_thinking_max};
+            String[] effortNames = new String[effortLabels.length];
+            int selectedEffort = 0;
+            String currentEffort = ts.getThinkingEffort();
+            for (int i = 0; i < effortLabels.length; i++) {
+                effortNames[i] = getString(effortLabels[i]);
+                if (TranslateSettings.THINKING_EFFORTS[i].equals(currentEffort)) selectedEffort = i;
+            }
+            ArrayAdapter<String> effortAdapter = new ArrayAdapter<String>(this,
+                    android.R.layout.simple_spinner_item, effortNames);
+            effortAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            panel.thinkingEffortSpinner.setAdapter(effortAdapter);
+            panel.thinkingEffortSpinner.setSelection(selectedEffort, false);
+            panel.thinkingEffortSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override
+                public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    if (panel.suppress) return;
+                    if (position < 0 || position >= TranslateSettings.THINKING_EFFORTS.length) return;
+                    ts.setThinkingEffort(TranslateSettings.THINKING_EFFORTS[position]);
+                    TranslateService.onSettingsChanged();
+                }
+
+                @Override
+                public void onNothingSelected(AdapterView<?> parent) {
+                }
+            });
+            panel.thinkingRow.addView(panel.thinkingEffortSpinner, weightWrap(1f));
+            root.addView(panel.thinkingRow, topMargin(2));
+        }
+
         // 保存 / 测试
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -883,7 +1018,27 @@ public class TranslateSettingsActivity extends BaseActivity {
         panel.baseLabel.setVisibility(p.custom ? View.VISIBLE : View.GONE);
         panel.baseInput.setVisibility(p.custom ? View.VISIBLE : View.GONE);
         panel.baseInput.setText(p.custom ? ts.getBaseUrlOverride(p.id) : "");
+        if (!panel.asr && panel.thinkingSwitch != null) {
+            panel.thinkingSwitch.setChecked(ts.isThinkingEnabled());
+            String effort = ts.getThinkingEffort();
+            int effortIndex = 0;
+            for (int i = 0; i < TranslateSettings.THINKING_EFFORTS.length; i++) {
+                if (TranslateSettings.THINKING_EFFORTS[i].equals(effort)) effortIndex = i;
+            }
+            panel.thinkingEffortSpinner.setSelection(effortIndex, false);
+        }
         panel.suppress = false;
+        if (!panel.asr) updateThinkingUi(panel);
+    }
+
+    /** 思考模式控件只在「翻译服务商支持思考」时出现；档位只在开关打开时出现 */
+    private void updateThinkingUi(ProviderPanel panel) {
+        if (panel == null || panel.asr || panel.thinkingSwitch == null) return;
+        boolean supported = panel.current().supportsThinking();
+        boolean on = supported && ts.isThinkingEnabled();
+        panel.thinkingSwitch.setVisibility(supported ? View.VISIBLE : View.GONE);
+        panel.thinkingNote.setVisibility(supported ? View.VISIBLE : View.GONE);
+        panel.thinkingRow.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
     private void persistPanel(ProviderPanel panel) {
@@ -952,6 +1107,30 @@ public class TranslateSettingsActivity extends BaseActivity {
     private static String textOf(EditText input) {
         if (input == null || input.getText() == null) return "";
         return input.getText().toString().trim();
+    }
+
+    /** 提示词输入框显示的内容：自定义非空显示自定义，否则显示内置默认模板 */
+    private static String promptDisplay(String custom, String template) {
+        return custom == null || custom.isEmpty() ? template : custom;
+    }
+
+    private void savePrompts() {
+        String fwd = textOf(promptForwardInput);
+        String rev = textOf(promptReverseInput);
+        // 和内置模板一模一样就当作「默认」，避免以后改进默认提示词时用户还卡在旧版
+        ts.setForwardPrompt(DeepSeekClient.DEFAULT_FORWARD_PROMPT.equals(fwd) ? "" : fwd);
+        ts.setReversePrompt(DeepSeekClient.DEFAULT_REVERSE_PROMPT.equals(rev) ? "" : rev);
+        TranslateService.onSettingsChanged();
+        toast(getString(R.string.translate_prompt_saved));
+    }
+
+    private void resetPrompts() {
+        ts.setForwardPrompt("");
+        ts.setReversePrompt("");
+        if (promptForwardInput != null) promptForwardInput.setText(DeepSeekClient.DEFAULT_FORWARD_PROMPT);
+        if (promptReverseInput != null) promptReverseInput.setText(DeepSeekClient.DEFAULT_REVERSE_PROMPT);
+        TranslateService.onSettingsChanged();
+        toast(getString(R.string.translate_prompt_reset_done));
     }
 
     @Override

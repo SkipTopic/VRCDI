@@ -148,6 +148,15 @@ public final class TranslateProvider {
     public static final TranslateProvider DEFAULT_ASR = ASR[0];
     public static final TranslateProvider DEFAULT_MT = MT[0];
 
+    /**
+     * 是否支持「思考模式」开关：DeepSeek 与自定义（OpenAI 兼容）服务商。
+     * DeepSeek 走 thinking:{type:enabled|disabled} + reasoning_effort(low/high/max)，默认关闭思考；
+     * 自定义服务商只在用户显式开启时才带思考字段，避免不支持的接口直接 400。
+     */
+    public boolean supportsThinking() {
+        return protocol == PROTO_OPENAI_CHAT && ("deepseek".equals(keyId) || "custom_mt".equals(id));
+    }
+
     /** 备用方案固定使用的服务商（DeepSeek） */
     public static final String FALLBACK_ASR_ID = "deepseek_asr";
     public static final String FALLBACK_MT_ID = "deepseek_mt";
